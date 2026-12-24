@@ -2458,3 +2458,5 @@ $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({Expor
 $f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};if($script:gamingSessionActive){RestoreGamingSession $true};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
+
+# Frame pacing comparison dashboard validation trigger.
