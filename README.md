@@ -114,3 +114,11 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Integrated graphics share system memory. The Windows-reported AdapterRAM field is not a dedicated VRAM measurement or a safe memory-allocation limit.
 - The DirectX runtime version is not a Direct3D feature-level test. Feature-level support is explicitly reported as not queried; no compatibility guarantee is inferred.
 - This is diagnostic guidance only. It does not install drivers, alter registry settings, change clocks/voltage, force driver overrides, or modify VRAM allocation.
+
+
+### Frame pacing analyzer
+- Optional PresentMon integration: the user selects an existing `PresentMon.exe` file; the app does not download or install third-party binaries.
+- Captures 60 seconds for the selected running game process and analyzes per-frame presentation timing from the generated CSV.
+- Reports average frame time, average FPS derived from mean frame time, 95th/99th/99.9th percentile frame times, and approximate 1%/0.1% low FPS. Results are saved locally under `%LOCALAPPDATA%\UHD620Overdrive\FramePacing` and summarized in `frame-pacing-history.jsonl`.
+- Requires a compatible PresentMon console build and the game to be rendering during capture. Some systems/builds may require the user to launch the app with appropriate permissions; the tool does not silently elevate. No driver changes or game injection are performed.
+- Frame-time metrics depend on the PresentMon version and available presentation events. Compare the same game scene, settings and capture duration. The analyzer does not guarantee that a particular frame rate is achievable.
