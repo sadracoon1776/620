@@ -1,6 +1,6 @@
 # UHD 620 Overdrive
 
-A Windows 11 performance, gaming, diagnostics, and privacy-control utility initially targeting Intel UHD 620 systems.
+A general-purpose Windows PC optimizer with diagnostics, reversible cleanup controls, privacy options, and performance tools. Intel UHD 620 systems are an initial hardware target.
 
 ## Hardware target
 - Intel Core i5-8365U
@@ -20,7 +20,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 1. Optimize — safe, reversible Windows and graphics configuration.
 2. Gaming — save per-game process profiles, detect matching running processes, apply temporary Normal or AboveNormal priority, track changed process IDs, and restore original priority while the process remains open.
 3. Diagnose — collect CPU load and clock information, RAM usage, GPU driver details, logical-volume free space, provider-reported physical-disk health, battery estimates, uptime, and active power plan.
-4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
+4. Privacy & AI — manage individual per-user controls for advertising ID, tailored experiences, consumer suggestions, Windows tips, suggested app installs, Settings suggestions, Widgets visibility, and the Copilot policy where supported.
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
 6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
 7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan.
@@ -30,8 +30,8 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 11. Maintenance — launch built-in Windows Storage, Windows Update and Disk Cleanup tools, plus confirmed read-only SFC/DISM integrity checks.
 12. Driver & Device — inspect Plug-and-Play device status and Windows-reported driver provider/version/date/INF/signature; open Device Manager and Windows Update without installing drivers.
 13. Gaming Session — start a reversible session using the current or another installed Windows power plan; restore the saved original plan when finished or recover it after an unexpected app exit.
-14. Foxhole profile — load a conservative Intel UHD 620 starting profile for Foxhole, display game-specific tuning guidance and a repeatable quiet-area/frontline/busy-battle test plan.
-15. Frame pacing — optionally capture PresentMon frame-time data, review saved captures, compare two sessions and open the original CSV.
+14. Optional game profiles — save conservative per-game recommendations and temporary process settings; Foxhole is one example test workload, not the product's focus.
+15. Optional frame pacing — capture PresentMon frame-time data, review saved captures, compare sessions and open the original CSV.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -41,7 +41,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Privacy & AI tab lists saved registry snapshots.
 - A user can select and restore one snapshot at a time; restore is confirmed and restricted to the current user's `HKCU:\Software` tree.
 - Restore preserves the original registry value type and removes values that did not exist before the optimization.
-- The Privacy & AI tab includes reversible checkboxes for the per-user advertising ID, tailored-experiences preference, selected consumer suggestions, Widgets taskbar icon visibility, and a per-user Copilot policy override where supported.
+- The Privacy & AI tab includes independent reversible checkboxes for advertising ID, tailored experiences, selected consumer suggestions, Windows tips, suggested app installation preference, Settings suggestions, Widgets taskbar icon visibility, and a per-user Copilot policy override where supported. Each change saves a registry snapshot first. These preferences affect optional per-user experiences; they are not a blanket telemetry or background-service shutdown.
 - Each checkbox change asks for confirmation, saves a registry snapshot first, and refreshes the backup list.
 - A read-only scan reports the Windows build, selected per-user privacy values, Copilot and Widgets package presence, and a cautious NPU name hint.
 - Windows build and NPU status are information, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets. The Copilot policy may be ignored on some editions/builds and does not uninstall the app. Recall is not conclusively assessed and is not changed.
@@ -142,3 +142,9 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Each PresentMon run can include an optional user-entered label such as `720p Low — frontline`, `720p Low — quiet area`, or `720p Low — busy battle`.
 - Labels are stored with the local frame-pacing summary and shown in the history list and A/B comparison, making test conditions easier to identify later.
 - Labels are manual notes only. The app does not automatically detect the game's resolution, graphics preset, map area, player count, or battle intensity; enter accurate notes and keep other test conditions consistent.
+
+
+### Windows clutter controls
+- The Privacy & AI tab exposes separate toggles for Windows tips (`SoftLandingEnabled`), suggested app installation preference (`SilentInstalledAppsEnabled`), and Settings suggestions (`SystemPaneSuggestionsEnabled`), in addition to the existing advertising ID, tailored experiences, consumer content suggestion, Widgets icon and Copilot policy controls.
+- Every change is individually confirmed and backed up before writing. The controls target current-user preferences only; exact behavior and availability vary across Windows editions/builds. They do not uninstall existing apps, disable Windows services, stop security protections, or guarantee that every suggestion surface is removed.
+- Unchecking a control writes the corresponding allow/default preference value; use the saved backup restore option to return to the exact prior registry state, including an originally absent value.
