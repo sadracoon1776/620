@@ -900,6 +900,15 @@ function SaveGameProfile {
   RefreshGameProfiles
   Log "Saved game profile for $name ($priority; $resolution; $preset graphics guidance)."
 }
+function LoadFoxholeOptimizationProfile {
+  $script:game.Text='Foxhole'
+  $script:gamePriority.SelectedItem='Normal'
+  $script:gameResolution.SelectedItem='1280x720'
+  $script:gameGraphicsPreset.SelectedItem='Low'
+  SaveGameProfile
+  $script:gameProfileStatus.Text='Foxhole starter profile saved. Use Detect running apps while the game is open to confirm its executable name.'
+  Log 'Loaded Foxhole starter profile: 1280x720, Low graphics guidance, Normal process priority.'
+}
 function SelectGameProfile {
   $index=$script:gameProfileList.SelectedIndex
   if($index -lt 0 -or $index -ge $script:gameProfiles.Count){return $false}
@@ -1236,6 +1245,494 @@ function ShowGameGraphicsGuide {
   $preset=[string]$script:gameGraphicsPreset.SelectedItem
   if($resolution -notin @('1280x720','1366x768','1600x900','Native / game default')){$resolution='1280x720'}
   if($preset -notin @('Low','Balanced')){$preset='Low'}
+  if($name -match '^(?i)foxhole
+    "Suggested resolution: $resolution"
+    "Suggested preset: $preset"
+    ''
+    'Use in-game graphics options as the starting point:'
+    'Shadows: Low or Off'
+    'Ambient occlusion and reflections: Off or Low'
+    'Anti-aliasing: Off or the lowest option'
+    'Textures: Medium if memory use remains stable; otherwise Low'
+    'Frame rate: use a stable in-game cap if frame pacing is uneven'
+    ''
+    'This guide does not edit game files or change graphics settings automatically. Windows has no universal safe interface for changing every game internal graphics options.'
+  )
+  [Windows.Forms.MessageBox]::Show(($lines -join [Environment]::NewLine),'Per-game graphics guide',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Information)|Out-Null
+  Log "Displayed manual graphics guidance for $name ($resolution; $preset)."
+}
+function DeleteGameProfile {
+  $index=$script:gameProfileList.SelectedIndex
+  if($index -lt 0 -or $index -ge $script:gameProfiles.Count){return}
+  $profile=$script:gameProfiles[$index]
+  $answer=[Windows.Forms.MessageBox]::Show("Delete the saved profile for $($profile.ProcessName)? This does not affect a running game.",'Delete game profile',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+  $profiles=@(GetGameProfiles|Where-Object {$_.ProcessName -ine $profile.ProcessName})
+  SaveGameProfiles $profiles
+  RefreshGameProfiles
+  Log "Deleted game profile for $($profile.ProcessName)."
+}
+function GetRunningGameProcesses {
+  $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
+  if($name -notmatch '^[A-Za-z0-9_.-]+$'){return @()}
+  return @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+}
+function RefreshGameProcessStatus {
+  if(-not $script:gameProcessStatus){return}
+  foreach($key in @($script:gamePriorityRecovery.Keys)){
+    $stillRunning=Get-Process -Id ([int]$key) -ErrorAction SilentlyContinue
+    if(-not $stillRunning){
+      $record=$script:gamePriorityRecovery[[int]$key]
+      Log "Game process $($record.ProcessName) PID $key exited; Windows discarded its temporary priority setting."
+      $script:gamePriorityRecovery.Remove([int]$key)
+    }
+  }
+  $processes=@(GetRunningGameProcesses)
+  if($processes.Count -eq 0){$script:gameProcessStatus.Text='No matching game process currently detected.'}
+  else{$script:gameProcessStatus.Text=($processes|ForEach-Object {"$($_.ProcessName) (PID $($_.Id)) — $($_.PriorityClass)"}) -join [Environment]::NewLine}
+}
+function GamePriority {
+  $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
+  if($name -notmatch '^[A-Za-z0-9_.-]+$'){[Windows.Forms.MessageBox]::Show('Enter a valid game process name, without .exe.','Gaming')|Out-Null;return}
+  $processes=@(GetRunningGameProcesses)
+  if($processes.Count -eq 0){[Windows.Forms.MessageBox]::Show("No running process named $name was found. Start the game first.",'Gaming')|Out-Null;RefreshGameProcessStatus;return}
+  $priority=[string]$script:gamePriority.SelectedItem
+  if($priority -notin @('Normal','AboveNormal')){$priority='AboveNormal'}
+  foreach($process in $processes){
+    try{
+      $current=Get-Process -Id $process.Id -ErrorAction Stop
+      if(-not $script:gamePriorityRecovery.ContainsKey([int]$current.Id)){
+        $script:gamePriorityRecovery[[int]$current.Id]=[pscustomobject]@{ProcessName=$current.ProcessName;OriginalPriority=[string]$current.PriorityClass;AppliedPriority=$priority}
+      }
+      $current.PriorityClass=$priority
+      Log "Game profile applied: $($current.ProcessName) PID $($current.Id), $($script:gamePriorityRecovery[[int]$current.Id].OriginalPriority) to $priority."
+    }catch{Log "Game priority change failed: $($_.Exception.Message)"}
+  }
+  RefreshGameProcessStatus
+}
+function RestoreGamePriorities {
+  foreach($key in @($script:gamePriorityRecovery.Keys)){
+    $record=$script:gamePriorityRecovery[$key]
+    try{
+      $process=Get-Process -Id ([int]$key) -ErrorAction Stop
+      $original=[System.Enum]::Parse([System.Diagnostics.ProcessPriorityClass],[string]$record.OriginalPriority)
+      $process.PriorityClass=$original
+      Log "Restored game priority: $($record.ProcessName) PID $key to $($record.OriginalPriority)."
+    }catch{Log "Game process PID $key exited or priority restore failed: $($_.Exception.Message)"}
+    $script:gamePriorityRecovery.Remove([int]$key)
+  }
+  RefreshGameProcessStatus
+}
+$f=New-Object Windows.Forms.Form
+$f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
+$f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
+
+function GetLiveSystemSnapshot {
+  $cpuPercent=$null
+  $cpuSource='Unavailable'
+  try{
+    $cpuSample=Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop
+    if($null -ne $cpuSample.PercentProcessorTime){$cpuPercent=[Math]::Max(0,[Math]::Min(100,[double]$cpuSample.PercentProcessorTime));$cpuSource='Windows performance provider'}
+  }catch{}
+  if($null -eq $cpuPercent){
+    try{$cpu=Get-CimInstance Win32_Processor -ErrorAction Stop|Select-Object -First 1;if($null -ne $cpu.LoadPercentage){$cpuPercent=[Math]::Max(0,[Math]::Min(100,[double]$cpu.LoadPercentage));$cpuSource='Win32_Processor snapshot (fallback)'}}catch{}
+  }
+  $memoryPercent=$null;$usedGB=$null;$availableGB=$null;$totalGB=$null
+  try{
+    $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $totalKB=[double]$os.TotalVisibleMemorySize;$freeKB=[double]$os.FreePhysicalMemory
+    if($totalKB -gt 0){$totalGB=[Math]::Round($totalKB/1MB,2);$availableGB=[Math]::Round($freeKB/1MB,2);$usedGB=[Math]::Round(($totalKB-$freeKB)/1MB,2);$memoryPercent=[Math]::Max(0,[Math]::Min(100,[Math]::Round(100*($totalKB-$freeKB)/$totalKB,1)))}
+  }catch{}
+  $battery=$null
+  try{
+    $b=Get-CimInstance Win32_Battery -ErrorAction Stop|Select-Object -First 1
+    if($b){$battery=[pscustomobject]@{Name=$b.Name;ChargePercent=$b.EstimatedChargeRemaining;Status=[string]$b.Status;BatteryStatus=$b.BatteryStatus;EstimatedMinutes=$b.EstimatedRunTime}}
+  }catch{}
+  $power='Unavailable'
+  try{$power=((& powercfg.exe /getactivescheme 2>$null) -join ' ').Trim();if(-not $power){$power='Unavailable'}}catch{}
+  [pscustomobject]@{Collected=(Get-Date);CpuPercent=$cpuPercent;CpuSource=$cpuSource;MemoryPercent=$memoryPercent;MemoryUsedGB=$usedGB;MemoryAvailableGB=$availableGB;MemoryTotalGB=$totalGB;Battery=$battery;PowerPlan=$power;GpuTelemetry='Not available through this dashboard; no GPU utilization or temperature is inferred.'}
+}
+function UpdateLiveMonitor {
+  if(-not $script:liveCpuValue){return}
+  try{
+    $snapshot=GetLiveSystemSnapshot
+    if($null -ne $snapshot.CpuPercent){
+      $script:liveCpuValue.Text=('{0:N0}%' -f $snapshot.CpuPercent)
+      $script:liveCpuBar.Value=[int][Math]::Round($snapshot.CpuPercent)
+      $script:liveCpuHistory.Add([double]$snapshot.CpuPercent)
+      if($script:liveCpuHistory.Count -gt 24){$script:liveCpuHistory.RemoveAt(0)}
+    }else{$script:liveCpuValue.Text='Unavailable';$script:liveCpuBar.Value=0}
+    if($null -ne $snapshot.MemoryPercent){
+      $script:liveMemoryValue.Text=('{0:N1}%  |  {1:N2} / {2:N2} GB used' -f $snapshot.MemoryPercent,$snapshot.MemoryUsedGB,$snapshot.MemoryTotalGB)
+      $script:liveMemoryBar.Value=[int][Math]::Round($snapshot.MemoryPercent)
+      $script:liveMemoryHistory.Add([double]$snapshot.MemoryPercent)
+      if($script:liveMemoryHistory.Count -gt 24){$script:liveMemoryHistory.RemoveAt(0)}
+    }else{$script:liveMemoryValue.Text='Unavailable';$script:liveMemoryBar.Value=0}
+    if($snapshot.Battery -and $null -ne $snapshot.Battery.ChargePercent){
+      $charge=[Math]::Max(0,[Math]::Min(100,[int]$snapshot.Battery.ChargePercent))
+      $script:liveBatteryValue.Text=('{0}%  |  {1}  |  {2}' -f $charge,$snapshot.Battery.Status,$snapshot.Battery.Name)
+      $script:liveBatteryBar.Value=$charge
+      if($snapshot.Battery.EstimatedMinutes -and [int]$snapshot.Battery.EstimatedMinutes -gt 0){$script:liveBatteryValue.Text+='  |  est. '+[int]$snapshot.Battery.EstimatedMinutes+' min'}
+    }else{$script:liveBatteryValue.Text='No battery data returned (desktop/provider dependent).';$script:liveBatteryBar.Value=0}
+    $script:livePowerValue.Text=$snapshot.PowerPlan
+    $script:liveCpuSource.Text=('CPU source: '+$snapshot.CpuSource)
+    $script:liveGpuNote.Text=$snapshot.GpuTelemetry
+    $script:liveUpdated.Text=('Last updated: '+$snapshot.Collected.ToString('HH:mm:ss'))
+    $bars=[char[]]@('▁','▂','▃','▄','▅','▆','▇','█')
+    $cpuSpark=if($script:liveCpuHistory.Count){-join @($script:liveCpuHistory|ForEach-Object{$bars[[Math]::Min(7,[Math]::Max(0,[int][Math]::Floor($_/12.51)))]})}else{'Waiting for samples'}
+    $memSpark=if($script:liveMemoryHistory.Count){-join @($script:liveMemoryHistory|ForEach-Object{$bars[[Math]::Min(7,[Math]::Max(0,[int][Math]::Floor($_/12.51)))]})}else{'Waiting for samples'}
+    $script:liveTrend.Text=("CPU  {0}{1}Memory  {2}{3}" -f $cpuSpark,[Environment]::NewLine,$memSpark,[Environment]::NewLine)
+    $script:liveSampleCount.Text=('Rolling trend: latest {0} samples at approximately 2-second intervals.' -f $script:liveCpuHistory.Count)
+  }catch{
+    $script:liveUpdated.Text=('Refresh failed: '+$_.Exception.Message)
+    Log ('Live monitor refresh failed: '+$_.Exception.Message)
+  }
+}
+function SetLiveMonitorRunning([bool]$running) {
+  if($running){$script:liveTimer.Start();$script:livePause.Text='Pause updates';UpdateLiveMonitor}
+  else{$script:liveTimer.Stop();$script:livePause.Text='Resume updates'}
+}
+
+function GetPowerPlanEntries {
+  $items=New-Object System.Collections.Generic.List[object]
+  $output=& powercfg.exe /list 2>&1
+  if($LASTEXITCODE -ne 0){throw "powercfg /list failed: $($output -join ' ')"}
+  foreach($line in $output){
+    if([string]$line -match '([A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})\s+\((.*?)\)(\s+\*)?'){
+      $items.Add([pscustomobject]@{Name=$matches[2].Trim();Guid=$matches[1];Active=([string]$line -match '\*')})
+    }
+  }
+  return $items
+}
+function RefreshPowerPlans {
+  $script:powerPlanList.Items.Clear()
+  $script:powerPlans=@(GetPowerPlanEntries)
+  foreach($plan in $script:powerPlans){
+    $suffix=if($plan.Active){' [ACTIVE]'}else{''}
+    [void]$script:powerPlanList.Items.Add("$($plan.Name)$suffix  —  $($plan.Guid)")
+  }
+  $script:powerPlanStatus.Text="Detected $($script:powerPlans.Count) available power plan(s)."
+}
+function SetSelectedPowerPlan {
+  $index=$script:powerPlanList.SelectedIndex
+  if($index -lt 0 -or $index -ge $script:powerPlans.Count){
+    [Windows.Forms.MessageBox]::Show('Select a power plan first.','Power plan')|Out-Null;return
+  }
+  $plan=$script:powerPlans[$index]
+  if($plan.Active){[Windows.Forms.MessageBox]::Show('That power plan is already active.','Power plan')|Out-Null;return}
+  $message="Activate '$($plan.Name)'? This changes only the active Windows power plan. High-performance plans can increase heat, fan noise, and battery use."
+  if([Windows.Forms.MessageBox]::Show($message,'Confirm power plan change',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning) -ne [Windows.Forms.DialogResult]::Yes){return}
+  try{
+    $recovery=Join-Path $Root 'PowerPlanRecovery.json'
+    if(-not (Test-Path -LiteralPath $recovery)){
+      $active=@($script:powerPlans|Where-Object Active|Select-Object -First 1)
+      if($active.Count -eq 0){throw 'Could not identify the current active power plan; no change was made.'}
+      [pscustomobject]@{PreviousGuid=$active[0].Guid;PreviousName=$active[0].Name;RecordedAt=(Get-Date).ToString('o')}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $recovery -Encoding UTF8
+    }
+    & powercfg.exe /setactive $plan.Guid
+    if($LASTEXITCODE -ne 0){throw "Windows rejected the power plan change (exit code $LASTEXITCODE)."}
+    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $plan.Guid })
+    if($verified.Count -ne 1){throw 'Windows did not confirm the selected plan as active. The recovery record was kept.'}
+    Log "Activated and verified power plan $($plan.Name) ($($plan.Guid)); original plan saved for restore."
+    RefreshPowerPlans
+  }catch{
+    Log "Power plan change failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan change failed')|Out-Null
+  }
+}
+function RestorePowerPlan {
+  $recovery=Join-Path $Root 'PowerPlanRecovery.json'
+  if(-not (Test-Path -LiteralPath $recovery)){
+    [Windows.Forms.MessageBox]::Show('No saved previous power plan was found.','Restore power plan')|Out-Null;return
+  }
+  try{
+    $data=Get-Content -LiteralPath $recovery -Raw|ConvertFrom-Json
+    $savedGuid=[string]$data.PreviousGuid
+    try{$parsedGuid=[guid]::Parse($savedGuid)}catch{throw 'The saved power-plan identifier is invalid; recovery was blocked.'}
+    $available=@(GetPowerPlanEntries)
+    $match=@($available|Where-Object { $_.Guid -eq $parsedGuid.ToString() })
+    if($match.Count -eq 0){throw 'The previously active power plan is no longer installed. It was not recreated or modified.'}
+    if([Windows.Forms.MessageBox]::Show("Restore '$($data.PreviousName)' as the active plan?",'Restore power plan',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
+    $guidText=$parsedGuid.ToString()
+    & powercfg.exe /setactive $guidText
+    if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE)."}
+    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $guidText })
+    if($verified.Count -ne 1){throw 'Windows did not confirm the original plan as active. The recovery file was kept.'}
+    Remove-Item -LiteralPath $recovery -Force
+    Log "Restored and verified previous power plan $($data.PreviousName) ($($parsedGuid.ToString()))."
+    RefreshPowerPlans
+  }catch{
+    Log "Power plan restore failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan restore failed')|Out-Null
+  }
+}
+
+$h=New-Object Windows.Forms.Label;$h.Text='UHD 620 OVERDRIVE  |  PERFORMANCE • PRIVACY • CONTROL';$h.Font=New-Object Drawing.Font('Segoe UI',15);$h.ForeColor=[Drawing.Color]::DeepSkyBlue;$h.Location='20,15';$h.Size='850,35';$f.Controls.Add($h)
+$t=New-Object Windows.Forms.TabControl;$t.Location='20,60';$t.Size='880,510';$t.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($t)
+function Tab($name){$p=New-Object Windows.Forms.TabPage;$p.Text=$name;$p.BackColor=[Drawing.Color]::FromArgb(29,35,45);$p.ForeColor=[Drawing.Color]::Gainsboro;$t.TabPages.Add($p)|Out-Null;return $p}
+function Btn($p,$label,$x,$y,$w=180){$b=New-Object Windows.Forms.Button;$b.Text=$label;$b.Location=New-Object Drawing.Point($x,$y);$b.Size=New-Object Drawing.Size($w,38);$b.BackColor=[Drawing.Color]::FromArgb(45,91,130);$b.ForeColor='White';$p.Controls.Add($b);return $b}
+$home=Tab 'Dashboard'
+$intro=New-Object Windows.Forms.Label;$intro.Text='Scan first. Review changes before applying the full optimization.';$intro.Location='20,18';$intro.Size='800,30';$home.Controls.Add($intro)
+$scan=Btn $home 'Scan hardware' 20 65
+$full=Btn $home 'FULL OPTIMIZATION' 215 65 220
+$export=Btn $home 'Export report' 450 65
+$script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
+$live=Tab 'Live Monitor'
+$liveIntro=New-Object Windows.Forms.Label;$liveIntro.Text='Read-only system snapshot, refreshed about every 2 seconds. Trends show recent samples from this app session.';$liveIntro.Location='20,12';$liveIntro.Size='820,38';$live.Controls.Add($liveIntro)
+$liveCpuLabel=New-Object Windows.Forms.Label;$liveCpuLabel.Text='Total CPU load:';$liveCpuLabel.Location='20,65';$liveCpuLabel.Size='150,24';$live.Controls.Add($liveCpuLabel)
+$script:liveCpuValue=New-Object Windows.Forms.Label;$script:liveCpuValue.Text='Waiting...';$script:liveCpuValue.Location='190,65';$script:liveCpuValue.Size='250,24';$live.Controls.Add($script:liveCpuValue)
+$script:liveCpuBar=New-Object Windows.Forms.ProgressBar;$script:liveCpuBar.Location='20,92';$script:liveCpuBar.Size='790,22';$script:liveCpuBar.Maximum=100;$live.Controls.Add($script:liveCpuBar)
+$script:liveCpuSource=New-Object Windows.Forms.Label;$script:liveCpuSource.Text='CPU source: waiting';$script:liveCpuSource.Location='20,118';$script:liveCpuSource.Size='790,22';$live.Controls.Add($script:liveCpuSource)
+$liveMemLabel=New-Object Windows.Forms.Label;$liveMemLabel.Text='System memory:';$liveMemLabel.Location='20,155';$liveMemLabel.Size='150,24';$live.Controls.Add($liveMemLabel)
+$script:liveMemoryValue=New-Object Windows.Forms.Label;$script:liveMemoryValue.Text='Waiting...';$script:liveMemoryValue.Location='190,155';$script:liveMemoryValue.Size='600,24';$live.Controls.Add($script:liveMemoryValue)
+$script:liveMemoryBar=New-Object Windows.Forms.ProgressBar;$script:liveMemoryBar.Location='20,182';$script:liveMemoryBar.Size='790,22';$script:liveMemoryBar.Maximum=100;$live.Controls.Add($script:liveMemoryBar)
+$liveBatteryLabel=New-Object Windows.Forms.Label;$liveBatteryLabel.Text='Battery:';$liveBatteryLabel.Location='20,220';$liveBatteryLabel.Size='150,24';$live.Controls.Add($liveBatteryLabel)
+$script:liveBatteryValue=New-Object Windows.Forms.Label;$script:liveBatteryValue.Text='Waiting...';$script:liveBatteryValue.Location='190,220';$script:liveBatteryValue.Size='600,24';$live.Controls.Add($script:liveBatteryValue)
+$script:liveBatteryBar=New-Object Windows.Forms.ProgressBar;$script:liveBatteryBar.Location='20,247';$script:liveBatteryBar.Size='790,22';$script:liveBatteryBar.Maximum=100;$live.Controls.Add($script:liveBatteryBar)
+$livePowerLabel=New-Object Windows.Forms.Label;$livePowerLabel.Text='Active power plan:';$livePowerLabel.Location='20,285';$livePowerLabel.Size='150,24';$live.Controls.Add($livePowerLabel)
+$script:livePowerValue=New-Object Windows.Forms.Label;$script:livePowerValue.Text='Waiting...';$script:livePowerValue.Location='190,285';$script:livePowerValue.Size='620,45';$live.Controls.Add($script:livePowerValue)
+$liveTrendLabel=New-Object Windows.Forms.Label;$liveTrendLabel.Text='Recent trend:';$liveTrendLabel.Location='20,335';$liveTrendLabel.Size='150,24';$live.Controls.Add($liveTrendLabel)
+$script:liveTrend=New-Object Windows.Forms.TextBox;$script:liveTrend.Multiline=$true;$script:liveTrend.ReadOnly=$true;$script:liveTrend.Font=New-Object Drawing.Font('Consolas',11);$script:liveTrend.Location='190,330';$script:liveTrend.Size='620,60';$live.Controls.Add($script:liveTrend)
+$script:liveSampleCount=New-Object Windows.Forms.Label;$script:liveSampleCount.Text='Rolling trend: waiting for samples.';$script:liveSampleCount.Location='20,400';$script:liveSampleCount.Size='790,22';$live.Controls.Add($script:liveSampleCount)
+$script:liveGpuNote=New-Object Windows.Forms.Label;$script:liveGpuNote.Text='GPU telemetry unavailable.';$script:liveGpuNote.Location='20,425';$script:liveGpuNote.Size='790,35';$live.Controls.Add($script:liveGpuNote)
+$liveRefresh=Btn $live 'Refresh now' 20 465 160;$liveRefresh.Add_Click({UpdateLiveMonitor})
+$script:livePause=Btn $live 'Pause updates' 195 465 170;$live.Controls.Add($script:livePause);$script:livePause.Add_Click({SetLiveMonitorRunning (-not $script:liveTimer.Enabled)})
+$script:liveUpdated=New-Object Windows.Forms.Label;$script:liveUpdated.Text='Last updated: not yet';$script:liveUpdated.Location='390,473';$script:liveUpdated.Size='420,24';$live.Controls.Add($script:liveUpdated)
+$script:liveCpuHistory=New-Object 'System.Collections.Generic.List[double]'
+$script:liveMemoryHistory=New-Object 'System.Collections.Generic.List[double]'
+$script:liveTimer=New-Object Windows.Forms.Timer;$script:liveTimer.Interval=2000;$script:liveTimer.Add_Tick({UpdateLiveMonitor})
+$script:liveTimer.Start()
+UpdateLiveMonitor
+
+$privacy=Tab 'Privacy & AI'
+$pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
+$sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
+$script:privacyToggles=@{}
+$toggleDefs=@(
+  @{Key='Advertising ID';Text='Disable advertising ID';X=20;Y=108;W=240},
+  @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
+  @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
+  @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
+  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
+)
+foreach($def in $toggleDefs){
+  $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
+  $script:privacyToggles[$def.Key]=$cb
+  $key=$def.Key
+  $cb.Add_CheckedChanged({
+    param($sender,$eventArgs)
+    if($script:loadingPrivacyToggles){return}
+    try{
+      if(ApplyPrivacyToggle $key $sender.Checked){RefreshBackupList}
+      else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
+    }catch{
+      Log "Privacy toggle failed ($key): $($_.Exception.Message)"
+      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Toggle failed')|Out-Null
+      $script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
+    }
+  }.GetNewClosure())
+}
+$script:loadingPrivacyToggles=$true
+SyncPrivacyToggles
+$script:loadingPrivacyToggles=$false
+$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
+$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
+$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
+$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
+$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
+$storageTab=Tab 'Storage'
+$storageIntro=New-Object Windows.Forms.Label
+$storageIntro.Text='Review fixed-drive capacity, free space, Windows-reported disk type and provider-reported health. No files are deleted.'
+$storageIntro.Location='20,12';$storageIntro.Size='820,42';$storageTab.Controls.Add($storageIntro)
+$storageRefresh=Btn $storageTab 'Scan drives' 20 60 180;$storageRefresh.Add_Click({UpdateStorageHealthReport})
+$script:storageUpdated=New-Object Windows.Forms.Label;$script:storageUpdated.Text='Not scanned yet';$script:storageUpdated.Location='220,68';$script:storageUpdated.Size='600,24';$storageTab.Controls.Add($script:storageUpdated)
+$script:storageOutput=New-Object Windows.Forms.TextBox
+$script:storageOutput.Multiline=$true;$script:storageOutput.ReadOnly=$true;$script:storageOutput.ScrollBars='Vertical'
+$script:storageOutput.Font=New-Object Drawing.Font('Consolas',9)
+$script:storageOutput.Location='20,115';$script:storageOutput.Size='820,430';$script:storageOutput.Anchor='Top,Bottom,Left,Right';$storageTab.Controls.Add($script:storageOutput)
+UpdateStorageHealthReport
+
+$maintenanceTab=Tab 'Maintenance'
+$maintenanceIntro=New-Object Windows.Forms.Label
+$maintenanceIntro.Text='Shortcuts to built-in Windows maintenance tools. Checks open in separate windows; nothing runs automatically at startup.'
+$maintenanceIntro.Location='20,12';$maintenanceIntro.Size='820,42';$maintenanceTab.Controls.Add($maintenanceIntro)
+$storageSettings=Btn $maintenanceTab 'Windows Storage settings' 20 70 230
+$storageSettings.Add_Click({OpenMaintenancePage 'ms-settings:storagesense' 'Storage settings'})
+$windowsUpdate=Btn $maintenanceTab 'Windows Update settings' 270 70 230
+$windowsUpdate.Add_Click({OpenMaintenancePage 'ms-settings:windowsupdate' 'Windows Update'})
+$diskCleanup=Btn $maintenanceTab 'Open Disk Cleanup' 520 70 200
+$diskCleanup.Add_Click({OpenDiskCleanup})
+$maintenanceNote=New-Object Windows.Forms.Label
+$maintenanceNote.Text='Integrity checks (read-only): SFC VerifyOnly checks protected system files without repairing them. DISM CheckHealth checks whether component-store corruption has already been flagged. DISM ScanHealth performs a deeper scan and can take time.'
+$maintenanceNote.Location='20,135';$maintenanceNote.Size='810,65';$maintenanceTab.Controls.Add($maintenanceNote)
+$sfcVerify=Btn $maintenanceTab 'Run SFC verify-only' 20 220 220
+$sfcVerify.Add_Click({StartMaintenanceCheck 'SFC Verify'})
+$dismCheck=Btn $maintenanceTab 'DISM CheckHealth' 260 220 220
+$dismCheck.Add_Click({StartMaintenanceCheck 'DISM Check'})
+$dismScan=Btn $maintenanceTab 'DISM ScanHealth' 500 220 220
+$dismScan.Add_Click({StartMaintenanceCheck 'DISM Scan'})
+$maintenanceSafety=New-Object Windows.Forms.Label
+$maintenanceSafety.Text='Each command asks for confirmation and requests elevation in a separate Command Prompt. These buttons do not run SFC /scannow, DISM /RestoreHealth, driver cleanup, registry cleaning, or automatic deletion. Read the output; close the command window when finished.'
+$maintenanceSafety.Location='20,285';$maintenanceSafety.Size='810,85';$maintenanceTab.Controls.Add($maintenanceSafety)
+
+$processTab=Tab 'Processes'
+$processIntro=New-Object Windows.Forms.Label;$processIntro.Text='Inspect running processes, RAM use, CPU time, publisher and executable path. This tab is read-only; close applications normally. System and service processes are protected.';$processIntro.Location='20,15';$processIntro.Size='820,45';$processTab.Controls.Add($processIntro)
+$processAnalyze=Btn $processTab 'Open process analyzer' 20 75 230;$processAnalyze.Add_Click({ShowProcessResourceAnalyzer})
+$processNote=New-Object Windows.Forms.Label;$processNote.Text='RAM is a point-in-time working-set estimate. CPU seconds are cumulative since process start, not a live CPU percentage or proof of a bottleneck.';$processNote.Location='20,125';$processNote.Size='820,42';$processTab.Controls.Add($processNote)
+
+$startup=Tab 'Startup'
+$stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
+$stAnalyze=Btn $startup 'Analyze startup impact' 225 60 220;$stAnalyze.Add_Click({ShowStartupImpactAnalyzer})
+$stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
+$script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
+$stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
+$script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
+$stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
+$stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
+$tasksTab=Tab 'Scheduled Tasks'
+$taskIntro=New-Object Windows.Forms.Label;$taskIntro.Text='Review scheduled tasks. Microsoft tasks are protected and view-only; only third-party/custom tasks can be disabled. Disabling may affect updates or app maintenance.';$taskIntro.Location='20,12';$taskIntro.Size='820,42';$tasksTab.Controls.Add($taskIntro)
+$taskRefresh=Btn $tasksTab 'Refresh task list' 20 60 190;$taskRefresh.Add_Click({RefreshTaskList})
+$script:taskList=New-Object Windows.Forms.ListBox;$script:taskList.Location='20,110';$script:taskList.Size='820,125';$script:taskList.Anchor='Top,Left,Right';$tasksTab.Controls.Add($script:taskList)
+$taskDisable=Btn $tasksTab 'Disable selected task' 20 245 210;$taskDisable.Add_Click({DisableSelectedTask})
+$script:taskRecoveryList=New-Object Windows.Forms.ListBox;$script:taskRecoveryList.Location='20,315';$script:taskRecoveryList.Size='820,90';$script:taskRecoveryList.Anchor='Top,Bottom,Left,Right';$tasksTab.Controls.Add($script:taskRecoveryList)
+$taskRestore=Btn $tasksTab 'Restore selected task' 20 420 210;$taskRestore.Add_Click({RestoreSelectedTask})
+$taskNote=New-Object Windows.Forms.Label;$taskNote.Text='Only the enabled/disabled state is changed. Task definitions are not edited or deleted.';$taskNote.Location='250,425';$taskNote.Size='570,30';$tasksTab.Controls.Add($taskNote)
+
+$powerTab=Tab 'Power Plan'
+$powerIntro=New-Object Windows.Forms.Label;$powerIntro.Text='Choose an existing Windows power plan. The tool does not edit CPU boost, voltage, processor limits, or hidden power settings.';$powerIntro.Location='20,15';$powerIntro.Size='820,42';$powerTab.Controls.Add($powerIntro)
+$powerRefresh=Btn $powerTab 'Refresh plans' 20 70 170;$powerRefresh.Add_Click({try{RefreshPowerPlans}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan scan failed')|Out-Null}})
+$script:powerPlanList=New-Object Windows.Forms.ListBox;$script:powerPlanList.Location='20,125';$script:powerPlanList.Size='820,210';$script:powerPlanList.Anchor='Top,Bottom,Left,Right';$powerTab.Controls.Add($script:powerPlanList)
+$powerApply=Btn $powerTab 'Activate selected plan' 20 355 210;$powerApply.Add_Click({SetSelectedPowerPlan})
+$powerRestore=Btn $powerTab 'Restore previous plan' 245 355 210;$powerRestore.Add_Click({RestorePowerPlan})
+$script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.Text='Power plan inventory not loaded.';$script:powerPlanStatus.Location='20,415';$script:powerPlanStatus.Size='800,30';$powerTab.Controls.Add($script:powerPlanStatus)
+$powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
+
+$gamingSessionTab=Tab 'Gaming Session'
+$gamingSessionIntro=New-Object Windows.Forms.Label
+$gamingSessionIntro.Text='Start a reversible gaming session. The tool can switch only to an existing Windows power plan and records the original plan before making a change.'
+$gamingSessionIntro.Location='20,15';$gamingSessionIntro.Size='820,48';$gamingSessionTab.Controls.Add($gamingSessionIntro)
+$gamingSessionPlanLabel=New-Object Windows.Forms.Label
+$gamingSessionPlanLabel.Text='Power plan for this session:'
+$gamingSessionPlanLabel.Location='20,80';$gamingSessionPlanLabel.Size='240,22';$gamingSessionTab.Controls.Add($gamingSessionPlanLabel)
+$script:gamingSessionPlan=New-Object Windows.Forms.ComboBox
+$script:gamingSessionPlan.DropDownStyle='DropDownList';$script:gamingSessionPlan.Location='20,108';$script:gamingSessionPlan.Size='540,28';$gamingSessionTab.Controls.Add($script:gamingSessionPlan)
+$script:gamingSessionStart=Btn $gamingSessionTab 'Start gaming session' 20 160 220
+$script:gamingSessionStart.Add_Click({StartGamingSession})
+$script:gamingSessionEnd=Btn $gamingSessionTab 'End and restore' 255 160 190
+$script:gamingSessionEnd.Enabled=$false;$script:gamingSessionEnd.Add_Click({RestoreGamingSession})
+$script:gamingSessionRecover=Btn $gamingSessionTab 'Recover previous session' 460 160 230
+$script:gamingSessionRecover.Enabled=$false;$script:gamingSessionRecover.Add_Click({RestoreGamingSession})
+$script:gamingSessionStatus=New-Object Windows.Forms.Label
+$script:gamingSessionStatus.Text='Loading available power plans...'
+$script:gamingSessionStatus.Location='20,215';$script:gamingSessionStatus.Size='820,55';$gamingSessionTab.Controls.Add($script:gamingSessionStatus)
+$gamingSessionSafety=New-Object Windows.Forms.Label
+$gamingSessionSafety.Text='This feature does not terminate apps, change process priority, disable Defender/Firewall/Windows Update, edit game files, alter CPU clocks or voltage, or promise higher FPS. High-performance plans can increase heat, fan noise and battery drain. If the app closes unexpectedly, the saved recovery button can restore the original plan next time.'
+$gamingSessionSafety.Location='20,285';$gamingSessionSafety.Size='820,110';$gamingSessionTab.Controls.Add($gamingSessionSafety)
+$script:gamingSessionActive=$false
+RefreshGamingSessionPlans
+$gamingSessionTab.Add_VisibleChanged({if($gamingSessionTab.Visible){try{RefreshGamingSessionPlans}catch{$script:gamingSessionStatus.Text=$_.Exception.Message}}})
+$gaming=Tab 'Gaming'
+$gl=New-Object Windows.Forms.Label;$gl.Text='Game process name (without .exe):';$gl.Location='20,20';$gl.Size='500,22';$gaming.Controls.Add($gl)
+$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,45';$script:game.Size='260,25';$gaming.Controls.Add($script:game)
+$gpl=New-Object Windows.Forms.Label;$gpl.Text='Priority:';$gpl.Location='300,20';$gpl.Size='80,22';$gaming.Controls.Add($gpl)
+$script:gamePriority=New-Object Windows.Forms.ComboBox;$script:gamePriority.DropDownStyle='DropDownList';$script:gamePriority.Items.AddRange([object[]]@('Normal','AboveNormal'));$script:gamePriority.SelectedItem='AboveNormal';$script:gamePriority.Location='300,45';$script:gamePriority.Size='150,25';$gaming.Controls.Add($script:gamePriority)
+$foxholeProfile=Btn $gaming 'Load Foxhole profile' 20 90 200;$foxholeProfile.Add_Click({LoadFoxholeOptimizationProfile})
+$gb=Btn $gaming 'Apply to running game' 235 90 200;$gb.Add_Click({GamePriority})
+$gs=Btn $gaming 'Save / update profile' 450 90 200;$gs.Add_Click({SaveGameProfile})
+$gr=Btn $gaming 'Restore changed priorities' 665 90 190;$gr.Add_Click({RestoreGamePriorities})
+$script:gameProcessStatus=New-Object Windows.Forms.Label;$script:gameProcessStatus.Text='No matching game process currently detected.';$script:gameProcessStatus.Location='20,135';$script:gameProcessStatus.Size='800,55';$gaming.Controls.Add($script:gameProcessStatus)
+$gResLabel=New-Object Windows.Forms.Label;$gResLabel.Text='Suggested resolution:';$gResLabel.Location='20,200';$gResLabel.Size='150,22';$gaming.Controls.Add($gResLabel)
+$script:gameResolution=New-Object Windows.Forms.ComboBox;$script:gameResolution.DropDownStyle='DropDownList';$script:gameResolution.Items.AddRange([object[]]@('1280x720','1366x768','1600x900','Native / game default'));$script:gameResolution.SelectedItem='1280x720';$script:gameResolution.Location='20,225';$script:gameResolution.Size='190,25';$gaming.Controls.Add($script:gameResolution)
+$gPresetLabel=New-Object Windows.Forms.Label;$gPresetLabel.Text='Graphics preset:';$gPresetLabel.Location='235,200';$gPresetLabel.Size='130,22';$gaming.Controls.Add($gPresetLabel)
+$script:gameGraphicsPreset=New-Object Windows.Forms.ComboBox;$script:gameGraphicsPreset.DropDownStyle='DropDownList';$script:gameGraphicsPreset.Items.AddRange([object[]]@('Low','Balanced'));$script:gameGraphicsPreset.SelectedItem='Low';$script:gameGraphicsPreset.Location='235,225';$script:gameGraphicsPreset.Size='150,25';$gaming.Controls.Add($script:gameGraphicsPreset)
+$gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGameGraphicsGuide})
+$gDetect=Btn $gaming 'Detect running apps' 625 220 200;$gDetect.Add_Click({ShowDetectedGamesDialog})
+$gMonitor=Btn $gaming 'Performance monitor' 690 380 170;$gMonitor.Add_Click({ShowGamePerformanceMonitor})
+$gHistory=Btn $gaming 'Performance history' 690 420 170;$gHistory.Add_Click({ShowGamePerformanceHistory})
+$gAdvisor=Btn $gaming 'Optimization advisor' 690 460 170;$gAdvisor.Add_Click({ShowGameOptimizationAdvisor})
+$gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,265';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
+$script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,145';$script:gameProfileList.Anchor='Top,Left,Right';$gaming.Controls.Add($script:gameProfileList)
+$script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
+$gload=Btn $gaming 'Load selected' 465 290 180;$gload.Add_Click({[void](SelectGameProfile)})
+$gdel=Btn $gaming 'Delete selected' 465 335 180;$gdel.Add_Click({DeleteGameProfile})
+$grefresh=Btn $gaming 'Refresh profiles / process' 465 380 210;$grefresh.Add_Click({RefreshGameProfiles;RefreshGameProcessStatus})
+$script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,438';$script:gameProfileStatus.Size='800,22';$gaming.Controls.Add($script:gameProfileStatus)
+$gn=New-Object Windows.Forms.Label;$gn.Text='Detection lists visible app windows, not verified games. Select the correct process manually. Graphics settings remain recommendations; no game files are edited.';$gn.Location='20,462';$gn.Size='820,35';$gaming.Controls.Add($gn)
+$script:gamePriorityRecovery=@{}
+$script:gameProfiles=@()
+$script:detectedGameCandidates=@()
+RefreshGameProfiles
+$script:gameMonitor=New-Object Windows.Forms.Timer;$script:gameMonitor.Interval=2500
+$script:gameMonitor.Add_Tick({RefreshGameProcessStatus})
+$script:gameMonitor.Start()
+$gpuTab=Tab 'GPU Compatibility'
+$gpuRefresh=Btn $gpuTab 'Refresh graphics report' 20 20 220;$gpuRefresh.Add_Click({RefreshGraphicsCompatibility})
+$gpuHint=New-Object Windows.Forms.Label;$gpuHint.Text='Read-only adapter and driver checks plus conservative game-setting guidance. No driver, registry, clock, voltage or VRAM changes are made.';$gpuHint.Location='20,70';$gpuHint.Size='830,45';$gpuTab.Controls.Add($gpuHint)
+$script:gpuOutput=New-Object Windows.Forms.TextBox;$script:gpuOutput.Multiline=$true;$script:gpuOutput.ReadOnly=$true;$script:gpuOutput.ScrollBars='Vertical';$script:gpuOutput.Font=New-Object Drawing.Font('Consolas',9);$script:gpuOutput.Location='20,125';$script:gpuOutput.Size='820,440';$script:gpuOutput.Anchor='Top,Bottom,Left,Right';$gpuTab.Controls.Add($script:gpuOutput)
+RefreshGraphicsCompatibility
+$deviceTab=Tab 'Driver & Device'
+$deviceIntro=New-Object Windows.Forms.Label
+$deviceIntro.Text='Read-only Plug-and-Play inventory: inspect device status, driver provider/version/date, INF and signature when Windows reports them. No driver changes are made.'
+$deviceIntro.Location='20,12';$deviceIntro.Size='820,42';$deviceTab.Controls.Add($deviceIntro)
+$deviceScan=Btn $deviceTab 'Scan devices and drivers' 20 60 230
+$deviceScan.Add_Click({RefreshDeviceDriverReport})
+$deviceManager=Btn $deviceTab 'Open Device Manager' 270 60 210
+$deviceManager.Add_Click({OpenDeviceManager})
+$deviceUpdate=Btn $deviceTab 'Windows Update' 500 60 190
+$deviceUpdate.Add_Click({OpenMaintenancePage 'ms-settings:windowsupdate' 'Windows Update'})
+$script:deviceStatus=New-Object Windows.Forms.Label
+$script:deviceStatus.Text='Not scanned yet'
+$script:deviceStatus.Location='20,108';$script:deviceStatus.Size='820,42';$deviceTab.Controls.Add($script:deviceStatus)
+$script:deviceOutput=New-Object Windows.Forms.TextBox
+$script:deviceOutput.Multiline=$true;$script:deviceOutput.ReadOnly=$true;$script:deviceOutput.ScrollBars='Vertical'
+$script:deviceOutput.Font=New-Object Drawing.Font('Consolas',9)
+$script:deviceOutput.Location='20,155';$script:deviceOutput.Size='820,390'
+$script:deviceOutput.Anchor='Top,Bottom,Left,Right';$deviceTab.Controls.Add($script:deviceOutput)
+RefreshDeviceDriverReport
+$diagnostics=Tab 'Diagnose'
+$db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
+$eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
+$bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
+$baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
+$script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
+$script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
+$scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
+$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};if($script:gamingSessionActive){RestoreGamingSession $true};RestoreGamePriorities})
+Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
+[void]$f.ShowDialog()
+){
+    $lines=@(
+      'GAME: FOXHOLE — INTEL UHD 620 STARTER PROFILE'
+      'Hardware target: Core i5-8365U, Intel UHD Graphics 620, 16 GB RAM'
+      'Starting resolution: 1280x720'
+      'Graphics preset: Low'
+      'Process priority: Normal (no priority boost applied by default)'
+      ''
+      'IN-GAME TUNING'
+      '- Start with the lowest available overall graphics preset.'
+      '- Reduce or disable shadows and other expensive visual effects first.'
+      '- Keep anti-aliasing and post-processing at Off or Low where those options exist.'
+      '- Start with a 30 FPS in-game cap if the game offers one; remove the cap only to test whether frame pacing remains stable.'
+      '- Keep textures Low initially; test Medium only if system memory remains available and stutter does not increase.'
+      '- Use 1280x720 first. Try a higher resolution only after the busy-scene test is stable.'
+      ''
+      'REPEATABLE TEST PLAN'
+      '1. Plug the laptop into AC power and use the same Windows power plan for every comparison.'
+      '2. Record a 3–5 minute quiet-area session.'
+      '3. Record a similar-length ordinary frontline session.'
+      '4. Record a similar-length busy battle session.'
+      '5. Compare process CPU/RAM history and separately note perceived smoothness plus any in-game FPS/frame-time display.'
+      ''
+      'IMPORTANT LIMITS'
+      '- The current app does not capture Foxhole FPS, frame times, GPU utilization, GPU temperature or CPU temperature.'
+      '- Process CPU/RAM history alone cannot prove a graphics bottleneck or a specific FPS improvement.'
+      '- Detection may show a different executable name on your Steam installation. Use Detect running apps while Foxhole is open and select the actual game process if needed.'
+      '- This profile does not edit Foxhole configuration files or force graphics settings.'
+    )
+    [Windows.Forms.MessageBox]::Show(($lines -join [Environment]::NewLine),'Foxhole UHD 620 starter profile',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Information)|Out-Null
+    Log 'Displayed Foxhole-specific UHD 620 tuning and repeatable test guidance.'
+    return
+  }
   $lines=@(
     "Game: $name"
     "Suggested resolution: $resolution"
