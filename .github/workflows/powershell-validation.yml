@@ -84,6 +84,8 @@ jobs:
             '$aiNamePattern=',
             'Possible third-party AI app',
             'Possible running AI-related process',
+            'if($script:backupList){RefreshBackupList}',
+            'if($script:aiToggles){SyncAIToggles;[void](GetAIControlReport)}',
             'function Test-IsAdministrator',
             "`$path -like 'HKLM:*' -and -not (Test-IsAdministrator)",
             "'DisableCocreator';Value=1",
