@@ -20,6 +20,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 1. Optimize — safe, reversible Windows and graphics configuration.
 2. Gaming — save per-game process profiles, detect matching running processes, apply temporary Normal or AboveNormal priority, track changed process IDs, and restore original priority while the process remains open.
 3. Diagnose — collect CPU load and clock information, RAM usage, GPU driver details, logical-volume free space, provider-reported physical-disk health, battery estimates, uptime, and active power plan.
+4. Live Monitor — refresh total CPU and memory use, battery estimates, and active power plan about every two seconds, with a short in-session trend.
 4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
 6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
@@ -63,7 +64,8 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The app records each process's original priority and can restore it on request or when the app closes. If the game exits first, Windows destroys that process and its temporary priority setting; the monitor detects the exit and clears the recovery record.
 - The optional Performance Monitor samples matching game processes every 2.5 seconds, records process CPU time as a percentage of total logical CPU capacity and aggregate working-set memory, and appends JSON Lines to `%LOCALAPPDATA%\\UHD620Overdrive\\game-performance.jsonl`. Stop displays session averages and peaks. It is observational only; it does not inject into the game, capture frames/FPS, or measure GPU utilization or temperatures.
 - The Performance History viewer reads the local JSONL log, groups samples into approximate sessions using process names and gaps in timestamps, and shows sample count plus average/peak CPU and working-set RAM. Select exactly two sessions to compare their averages. Session boundaries are inferred (not separately recorded), and comparisons do not establish FPS, GPU load, temperatures, or that a settings change caused a difference.
-- The Optimization Advisor uses the latest recorded session and, when available, the previous session for the same process to provide conservative UHD 620 in-game settings suggestions and compare CPU/RAM averages. It never changes settings. Its observations are not proof of a bottleneck or causation; GPU load, FPS, frame times, and temperatures are not measured.
+- The Optimization Advisor uses the latest recorded session and, when available, the previous session for the same process to provide conservative UHD 620 in-game settings suggestions and compare CPU/RAM averages.
+- The Live Monitor refreshes Windows-reported total CPU load, system memory use, battery estimates, and the active power plan about every two seconds. Its compact CPU/memory trend contains only the latest 24 samples from the current app session and is not persisted. It never changes settings. Its observations are not proof of a bottleneck or causation; GPU load, FPS, frame times, and temperatures are not measured.
 - Profiles do not launch games, change game files, kill processes, or modify services.
 
 ### Live system monitor
