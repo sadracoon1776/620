@@ -42,7 +42,7 @@ jobs:
             'function Optimize',
             'function Diagnose',
             'function RestoreSelectedBackup',
-            'function RestoreSelectedStartup',
+            'function EnableSelectedStartup',
             'function RestoreSelectedTask',
             'function RestorePowerPlan'
           )
