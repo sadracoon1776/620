@@ -35,6 +35,8 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Each checkbox change asks for confirmation, saves a registry snapshot first, and refreshes the backup list.
 - A read-only scan reports the Windows build, selected per-user privacy values, Copilot and Widgets package presence, and a cautious NPU name hint.
 - Windows build and NPU status are information, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets. The Copilot policy may be ignored on some editions/builds and does not uninstall the app. Recall is not conclusively assessed and is not changed.
+- The Startup tab inventories current-user and machine-wide Run entries plus Startup-folder items. It only changes current-user `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` values; machine-wide and folder entries are view-only.
+- Disabled per-user startup entries are saved as JSON recovery records under `%LOCALAPPDATA%\UHD620Overdrive\DisabledStartup` and can be re-enabled from the app.
 - Backups and logs are stored under `%LOCALAPPDATA%\UHD620Overdrive`.
 
 ## Known limitations
