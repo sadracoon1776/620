@@ -18,7 +18,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 
 ## Modules
 1. Optimize — safe, reversible Windows and graphics configuration.
-2. Gaming — identify a game process and apply temporary priority.
+2. Gaming — save per-game process profiles, detect matching running processes, apply temporary Normal or AboveNormal priority, track changed process IDs, and restore original priority while the process remains open.
 3. Diagnose — collect CPU load and clock information, RAM usage, GPU driver details, logical-volume free space, provider-reported physical-disk health, battery estimates, uptime, and active power plan.
 4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
@@ -51,6 +51,13 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The restore file is stored at `%LOCALAPPDATA%\\UHD620Overdrive\\PowerPlanRecovery.json`.
 - High-performance plans can increase heat, fan noise, and battery use; this is especially relevant on a thin laptop.
 - If the original plan is removed outside this tool, restore cannot recreate it.
+
+### Gaming profiles
+- Per-game profiles are stored in `%LOCALAPPDATA%\\UHD620Overdrive\\game-profiles.json` and can be saved, loaded, updated, or deleted from the Gaming tab.
+- The user enters the game's process name (without `.exe`); the app checks for matching running processes and refreshes their status every 2.5 seconds.
+- Applying a profile is manual and affects only matching processes that are already running. Only Normal and AboveNormal priority are offered; Realtime and High are intentionally excluded.
+- The app records each process's original priority and can restore it on request or when the app closes. If the game exits first, Windows destroys that process and its temporary priority setting; the monitor detects the exit and clears the recovery record.
+- Profiles do not launch games, change game files, kill processes, or modify services.
 
 ### Synthetic benchmark
 - The Diagnose tab includes a short CPU arithmetic test and a small memory-copy throughput test.
