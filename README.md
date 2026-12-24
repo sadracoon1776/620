@@ -23,6 +23,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
 6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
+7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -43,11 +44,10 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Backups and logs are stored under `%LOCALAPPDATA%\UHD620Overdrive`.
 
 
-7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan. The tool does not alter processor limits, voltage, boost settings, or hidden power values.
-
 ### Power plan safety
 - Only existing plans reported by Windows are selectable.
-- The previously active plan is saved before the first switch and can be restored from the Power Plan tab.
+- The previously active plan is saved before the first switch and can be restored from the Power Plan tab. The app verifies the active plan after switching and keeps the recovery file if verification fails.
+- The tool does not alter processor limits, voltage, boost settings, or hidden power values.
 - The restore file is stored at `%LOCALAPPDATA%\\UHD620Overdrive\\PowerPlanRecovery.json`.
 - High-performance plans can increase heat, fan noise, and battery use; this is especially relevant on a thin laptop.
 - If the original plan is removed outside this tool, restore cannot recreate it.
