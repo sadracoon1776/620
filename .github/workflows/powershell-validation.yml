@@ -51,7 +51,9 @@ jobs:
             'function RunBenchmark',
             'function SaveBenchmarkBaseline',
             'function SaveGameProfile',
-            'function RestoreGamePriorities'
+            'function RestoreGamePriorities',
+            'function GetGraphicsCompatibility',
+            'function RefreshGraphicsCompatibility'
           )
           foreach ($item in $required) {
             if (-not $source.Contains($item)) {
