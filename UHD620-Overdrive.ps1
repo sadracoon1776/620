@@ -1045,7 +1045,7 @@ function ShowFramePacingAnalyzer {
     if(-not(Test-Path -LiteralPath $exe -PathType Leaf) -or [IO.Path]::GetFileName($exe) -ine 'PresentMon.exe'){[Windows.Forms.MessageBox]::Show('Select the official PresentMon.exe file.','Frame pacing analyzer')|Out-Null;return}
     if(@(Get-Process -Name $name -ErrorAction SilentlyContinue).Count -eq 0){[Windows.Forms.MessageBox]::Show('The selected game is not running. Start it first.','Frame pacing analyzer')|Out-Null;return}
     $folder=Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\FramePacing';New-Item -ItemType Directory -Path $folder -Force|Out-Null
-    $captureLabel=$labelBox.Text.Trim()
+    $script:frameCaptureLabel=$labelBox.Text.Trim()
     $csv=Join-Path $folder ($name+'-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.csv')
     $argsText='-process_name "'+$name+'.exe" -output_file "'+$csv+'" -timed 60 -terminate_after_timed -no_console_stats'
     try{
@@ -1057,7 +1057,7 @@ function ShowFramePacingAnalyzer {
         try{
           if($script:frameCaptureProcess.HasExited){
             $script:frameCaptureTimer.Stop();$script:frameCaptureTimer.Dispose();$script:frameCaptureTimer=$null;$capture.Enabled=$true
-            $summary=GetFramePacingSummary $csv $name $captureLabel
+            $summary=GetFramePacingSummary $csv $name $script:frameCaptureLabel
             $output.Text=('Label: {0}{9}Frames: {1}{9}Average frame time: {2} ms{9}Average FPS (derived): {3}{9}P95 frame time: {4} ms{9}P99 frame time: {5} ms{9}Approx. 1% low: {6} FPS{9}Approx. 0.1% low: {7} FPS{9}CSV: {8}{9}{9}Higher percentile frame times indicate longer frames and potential stutter.' -f $(if($summary.CaptureLabel){$summary.CaptureLabel}else{'(unlabelled)'}),$summary.Frames,$summary.AverageFrameTimeMs,$summary.AverageFpsFromFrameTime,$summary.P95FrameTimeMs,$summary.P99FrameTimeMs,$summary.Approx1PercentLowFps,$summary.Approx0_1PercentLowFps,$csv,[Environment]::NewLine)
             $status.Text='Capture complete. Summary saved to local history.';Log ('Frame pacing capture completed for '+$name+' ('+$summary.Frames+' frames).')
           }
