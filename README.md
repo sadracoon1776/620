@@ -42,6 +42,16 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Task recovery records are stored under `%LOCALAPPDATA%\UHD620Overdrive\TaskRecovery`; restoring re-enables the existing task and never recreates or edits its definition.
 - Backups and logs are stored under `%LOCALAPPDATA%\UHD620Overdrive`.
 
+
+7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan. The tool does not alter processor limits, voltage, boost settings, or hidden power values.
+
+### Power plan safety
+- Only existing plans reported by Windows are selectable.
+- The previously active plan is saved before the first switch and can be restored from the Power Plan tab.
+- The restore file is stored at `%LOCALAPPDATA%\\UHD620Overdrive\\PowerPlanRecovery.json`.
+- High-performance plans can increase heat, fan noise, and battery use; this is especially relevant on a thin laptop.
+- If the original plan is removed outside this tool, restore cannot recreate it.
+
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
