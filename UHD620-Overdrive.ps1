@@ -500,379 +500,39 @@ function Optimize {
 
 function GetGameProfiles {
   if(-not (Test-Path -LiteralPath $script:GameProfilesFile)){return @()}
-  try{$data=Get-Content -LiteralPath $script:GameProfilesFile -Raw|ConvertFrom-Json;if($null -eq $data){return @()};return @($data|Where-Object {$_.ProcessName -match '^[A-Za-z0-9_.-]+$f=New-Object Windows.Forms.Form
-$f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
-$f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
-
-function GetPowerPlanEntries {
-  $items=New-Object System.Collections.Generic.List[object]
-  $output=& powercfg.exe /list 2>&1
-  if($LASTEXITCODE -ne 0){throw "powercfg /list failed: $($output -join ' ')"}
-  foreach($line in $output){
-    if([string]$line -match '([A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})\s+\((.*?)\)(\s+\*)?'){
-      $items.Add([pscustomobject]@{Name=$matches[2].Trim();Guid=$matches[1];Active=([string]$line -match '\*')})
-    }
-  }
-  return $items
-}
-function RefreshPowerPlans {
-  $script:powerPlanList.Items.Clear()
-  $script:powerPlans=@(GetPowerPlanEntries)
-  foreach($plan in $script:powerPlans){
-    $suffix=if($plan.Active){' [ACTIVE]'}else{''}
-    [void]$script:powerPlanList.Items.Add("$($plan.Name)$suffix  —  $($plan.Guid)")
-  }
-  $script:powerPlanStatus.Text="Detected $($script:powerPlans.Count) available power plan(s)."
-}
-function SetSelectedPowerPlan {
-  $index=$script:powerPlanList.SelectedIndex
-  if($index -lt 0 -or $index -ge $script:powerPlans.Count){
-    [Windows.Forms.MessageBox]::Show('Select a power plan first.','Power plan')|Out-Null;return
-  }
-  $plan=$script:powerPlans[$index]
-  if($plan.Active){[Windows.Forms.MessageBox]::Show('That power plan is already active.','Power plan')|Out-Null;return}
-  $message="Activate '$($plan.Name)'? This changes only the active Windows power plan. High-performance plans can increase heat, fan noise, and battery use."
-  if([Windows.Forms.MessageBox]::Show($message,'Confirm power plan change',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning) -ne [Windows.Forms.DialogResult]::Yes){return}
   try{
-    $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-    if(-not (Test-Path -LiteralPath $recovery)){
-      $active=@($script:powerPlans|Where-Object Active|Select-Object -First 1)
-      if($active.Count -eq 0){throw 'Could not identify the current active power plan; no change was made.'}
-      [pscustomobject]@{PreviousGuid=$active[0].Guid;PreviousName=$active[0].Name;RecordedAt=(Get-Date).ToString('o')}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $recovery -Encoding UTF8
-    }
-    & powercfg.exe /setactive $plan.Guid
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the power plan change (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $plan.Guid })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the selected plan as active. The recovery record was kept.'}
-    Log "Activated and verified power plan $($plan.Name) ($($plan.Guid)); original plan saved for restore."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan change failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan change failed')|Out-Null
-  }
+    $data=Get-Content -LiteralPath $script:GameProfilesFile -Raw|ConvertFrom-Json
+    if($null -eq $data){return @()}
+    return @($data|Where-Object {$_.ProcessName -match '^[A-Za-z0-9_.-]+$' -and $_.PriorityClass -in @('Normal','AboveNormal')})
+  }catch{Log "Game profile file could not be read: $($_.Exception.Message)";return @()}
 }
-function RestorePowerPlan {
-  $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-  if(-not (Test-Path -LiteralPath $recovery)){
-    [Windows.Forms.MessageBox]::Show('No saved previous power plan was found.','Restore power plan')|Out-Null;return
-  }
-  try{
-    $data=Get-Content -LiteralPath $recovery -Raw|ConvertFrom-Json
-    $savedGuid=[string]$data.PreviousGuid
-    try{$parsedGuid=[guid]::Parse($savedGuid)}catch{throw 'The saved power-plan identifier is invalid; recovery was blocked.'}
-    $available=@(GetPowerPlanEntries)
-    $match=@($available|Where-Object { $_.Guid -eq $parsedGuid.ToString() })
-    if($match.Count -eq 0){throw 'The previously active power plan is no longer installed. It was not recreated or modified.'}
-    if([Windows.Forms.MessageBox]::Show("Restore '$($data.PreviousName)' as the active plan?",'Restore power plan',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
-    $guidText=$parsedGuid.ToString()
-    & powercfg.exe /setactive $guidText
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $guidText })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the original plan as active. The recovery file was kept.'}
-    Remove-Item -LiteralPath $recovery -Force
-    Log "Restored and verified previous power plan $($data.PreviousName) ($($parsedGuid.ToString()))."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan restore failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan restore failed')|Out-Null
-  }
+function SaveGameProfiles($profiles) {
+  $profiles|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $script:GameProfilesFile -Encoding UTF8
 }
-
-$h=New-Object Windows.Forms.Label;$h.Text='UHD 620 OVERDRIVE  |  PERFORMANCE • PRIVACY • CONTROL';$h.Font=New-Object Drawing.Font('Segoe UI',15);$h.ForeColor=[Drawing.Color]::DeepSkyBlue;$h.Location='20,15';$h.Size='850,35';$f.Controls.Add($h)
-$t=New-Object Windows.Forms.TabControl;$t.Location='20,60';$t.Size='880,510';$t.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($t)
-function Tab($name){$p=New-Object Windows.Forms.TabPage;$p.Text=$name;$p.BackColor=[Drawing.Color]::FromArgb(29,35,45);$p.ForeColor=[Drawing.Color]::Gainsboro;$t.TabPages.Add($p)|Out-Null;return $p}
-function Btn($p,$label,$x,$y,$w=180){$b=New-Object Windows.Forms.Button;$b.Text=$label;$b.Location=New-Object Drawing.Point($x,$y);$b.Size=New-Object Drawing.Size($w,38);$b.BackColor=[Drawing.Color]::FromArgb(45,91,130);$b.ForeColor='White';$p.Controls.Add($b);return $b}
-$home=Tab 'Dashboard'
-$intro=New-Object Windows.Forms.Label;$intro.Text='Scan first. Review changes before applying the full optimization.';$intro.Location='20,18';$intro.Size='800,30';$home.Controls.Add($intro)
-$scan=Btn $home 'Scan hardware' 20 65
-$full=Btn $home 'FULL OPTIMIZATION' 215 65 220
-$export=Btn $home 'Export report' 450 65
-$script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
-$privacy=Tab 'Privacy & AI'
-$pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
-$sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
-$script:privacyToggles=@{}
-$toggleDefs=@(
-  @{Key='Advertising ID';Text='Disable advertising ID';X=20;Y=108;W=240},
-  @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
-  @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
-  @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
-  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
-)
-foreach($def in $toggleDefs){
-  $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
-  $script:privacyToggles[$def.Key]=$cb
-  $key=$def.Key
-  $cb.Add_CheckedChanged({
-    param($sender,$eventArgs)
-    if($script:loadingPrivacyToggles){return}
-    try{
-      if(ApplyPrivacyToggle $key $sender.Checked){RefreshBackupList}
-      else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
-    }catch{
-      Log "Privacy toggle failed ($key): $($_.Exception.Message)"
-      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Toggle failed')|Out-Null
-      $script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-    }
-  }.GetNewClosure())
-}
-$script:loadingPrivacyToggles=$true
-SyncPrivacyToggles
-$script:loadingPrivacyToggles=$false
-$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
-$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
-$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
-$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
-$startup=Tab 'Startup'
-$stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
-$stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
-$script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
-$stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
-$script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
-$stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
-$stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
-$tasksTab=Tab 'Scheduled Tasks'
-$taskIntro=New-Object Windows.Forms.Label;$taskIntro.Text='Review scheduled tasks. Microsoft tasks are protected and view-only; only third-party/custom tasks can be disabled. Disabling may affect updates or app maintenance.';$taskIntro.Location='20,12';$taskIntro.Size='820,42';$tasksTab.Controls.Add($taskIntro)
-$taskRefresh=Btn $tasksTab 'Refresh task list' 20 60 190;$taskRefresh.Add_Click({RefreshTaskList})
-$script:taskList=New-Object Windows.Forms.ListBox;$script:taskList.Location='20,110';$script:taskList.Size='820,125';$script:taskList.Anchor='Top,Left,Right';$tasksTab.Controls.Add($script:taskList)
-$taskDisable=Btn $tasksTab 'Disable selected task' 20 245 210;$taskDisable.Add_Click({DisableSelectedTask})
-$script:taskRecoveryList=New-Object Windows.Forms.ListBox;$script:taskRecoveryList.Location='20,315';$script:taskRecoveryList.Size='820,90';$script:taskRecoveryList.Anchor='Top,Bottom,Left,Right';$tasksTab.Controls.Add($script:taskRecoveryList)
-$taskRestore=Btn $tasksTab 'Restore selected task' 20 420 210;$taskRestore.Add_Click({RestoreSelectedTask})
-$taskNote=New-Object Windows.Forms.Label;$taskNote.Text='Only the enabled/disabled state is changed. Task definitions are not edited or deleted.';$taskNote.Location='250,425';$taskNote.Size='570,30';$tasksTab.Controls.Add($taskNote)
-
-$powerTab=Tab 'Power Plan'
-$powerIntro=New-Object Windows.Forms.Label;$powerIntro.Text='Choose an existing Windows power plan. The tool does not edit CPU boost, voltage, processor limits, or hidden power settings.';$powerIntro.Location='20,15';$powerIntro.Size='820,42';$powerTab.Controls.Add($powerIntro)
-$powerRefresh=Btn $powerTab 'Refresh plans' 20 70 170;$powerRefresh.Add_Click({try{RefreshPowerPlans}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan scan failed')|Out-Null}})
-$script:powerPlanList=New-Object Windows.Forms.ListBox;$script:powerPlanList.Location='20,125';$script:powerPlanList.Size='820,210';$script:powerPlanList.Anchor='Top,Bottom,Left,Right';$powerTab.Controls.Add($script:powerPlanList)
-$powerApply=Btn $powerTab 'Activate selected plan' 20 355 210;$powerApply.Add_Click({SetSelectedPowerPlan})
-$powerRestore=Btn $powerTab 'Restore previous plan' 245 355 210;$powerRestore.Add_Click({RestorePowerPlan})
-$script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.Text='Power plan inventory not loaded.';$script:powerPlanStatus.Location='20,415';$script:powerPlanStatus.Size='800,30';$powerTab.Controls.Add($script:powerPlanStatus)
-$powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
-
-$gaming=Tab 'Gaming'
-$gl=New-Object Windows.Forms.Label;$gl.Text='Game process name (without .exe):';$gl.Location='20,20';$gl.Size='500,22';$gaming.Controls.Add($gl)
-$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,45';$script:game.Size='260,25';$gaming.Controls.Add($script:game)
-$gpl=New-Object Windows.Forms.Label;$gpl.Text='Priority:';$gpl.Location='300,20';$gpl.Size='80,22';$gaming.Controls.Add($gpl)
-$script:gamePriority=New-Object Windows.Forms.ComboBox;$script:gamePriority.DropDownStyle='DropDownList';$script:gamePriority.Items.AddRange([object[]]@('Normal','AboveNormal'));$script:gamePriority.SelectedItem='AboveNormal';$script:gamePriority.Location='300,45';$script:gamePriority.Size='150,25';$gaming.Controls.Add($script:gamePriority)
-$gb=Btn $gaming 'Apply to running game' 20 90 220;$gb.Add_Click({GamePriority})
-$gs=Btn $gaming 'Save / update profile' 255 90 220;$gs.Add_Click({SaveGameProfile})
-$gr=Btn $gaming 'Restore changed priorities' 490 90 240;$gr.Add_Click({RestoreGamePriorities})
-$script:gameProcessStatus=New-Object Windows.Forms.Label;$script:gameProcessStatus.Text='No matching game process currently detected.';$script:gameProcessStatus.Location='20,135';$script:gameProcessStatus.Size='800,55';$gaming.Controls.Add($script:gameProcessStatus)
-$gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,210';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
-$script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,235';$script:gameProfileList.Size='420,230';$gaming.Controls.Add($script:gameProfileList)
-$script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
-$gload=Btn $gaming 'Load selected' 465 235 180;$gload.Add_Click({[void](SelectGameProfile)})
-$gdel=Btn $gaming 'Delete selected' 465 280 180;$gdel.Add_Click({DeleteGameProfile})
-$grefresh=Btn $gaming 'Refresh profiles / process' 465 325 210;$grefresh.Add_Click({RefreshGameProfiles;RefreshGameProcessStatus})
-$script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,485';$script:gameProfileStatus.Size='800,35';$gaming.Controls.Add($script:gameProfileStatus)
-$gn=New-Object Windows.Forms.Label;$gn.Text='Only Normal and AboveNormal are offered. Priority is temporary; exiting a game destroys its process and its priority setting.';$gn.Location='20,530';$gn.Size='820,45';$gaming.Controls.Add($gn)
-$script:gamePriorityRecovery=@{}
-$script:gameProfiles=@()
-$script:gameProfileList.Items.Clear()
-RefreshGameProfiles
-$script:gameMonitor=New-Object Windows.Forms.Timer;$script:gameMonitor.Interval=2500
-$script:gameMonitor.Add_Tick({RefreshGameProcessStatus})
-$script:gameMonitor.Start()
-$diagnostics=Tab 'Diagnose'
-$db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
-$eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
-$bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
-$baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
-$script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
-$script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
-$scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};RestoreGamePriorities})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-[void]$f.ShowDialog()
- -and $_.PriorityClass -in @('Normal','AboveNormal')})}
-  catch{Log "Game profile file could not be read: $($_.Exception.Message)";return @()}
-}
-function SaveGameProfiles($profiles) {$profiles|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $script:GameProfilesFile -Encoding UTF8}
 function RefreshGameProfiles {
   if(-not $script:gameProfileList){return}
-  $script:gameProfileList.Items.Clear();$script:gameProfiles=@(GetGameProfiles)
+  $script:gameProfileList.Items.Clear()
+  $script:gameProfiles=@(GetGameProfiles)
   foreach($profile in $script:gameProfiles){[void]$script:gameProfileList.Items.Add("$($profile.ProcessName) — $($profile.PriorityClass)")}
   $script:gameProfileStatus.Text="Saved profiles: $($script:gameProfiles.Count). Profiles apply only when you press Apply."
 }
 function SaveGameProfile {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
-  if($name -notmatch '^[A-Za-z0-9_.-]+$f=New-Object Windows.Forms.Form
-$f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
-$f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
-
-function GetPowerPlanEntries {
-  $items=New-Object System.Collections.Generic.List[object]
-  $output=& powercfg.exe /list 2>&1
-  if($LASTEXITCODE -ne 0){throw "powercfg /list failed: $($output -join ' ')"}
-  foreach($line in $output){
-    if([string]$line -match '([A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})\s+\((.*?)\)(\s+\*)?'){
-      $items.Add([pscustomobject]@{Name=$matches[2].Trim();Guid=$matches[1];Active=([string]$line -match '\*')})
-    }
-  }
-  return $items
-}
-function RefreshPowerPlans {
-  $script:powerPlanList.Items.Clear()
-  $script:powerPlans=@(GetPowerPlanEntries)
-  foreach($plan in $script:powerPlans){
-    $suffix=if($plan.Active){' [ACTIVE]'}else{''}
-    [void]$script:powerPlanList.Items.Add("$($plan.Name)$suffix  —  $($plan.Guid)")
-  }
-  $script:powerPlanStatus.Text="Detected $($script:powerPlans.Count) available power plan(s)."
-}
-function SetSelectedPowerPlan {
-  $index=$script:powerPlanList.SelectedIndex
-  if($index -lt 0 -or $index -ge $script:powerPlans.Count){
-    [Windows.Forms.MessageBox]::Show('Select a power plan first.','Power plan')|Out-Null;return
-  }
-  $plan=$script:powerPlans[$index]
-  if($plan.Active){[Windows.Forms.MessageBox]::Show('That power plan is already active.','Power plan')|Out-Null;return}
-  $message="Activate '$($plan.Name)'? This changes only the active Windows power plan. High-performance plans can increase heat, fan noise, and battery use."
-  if([Windows.Forms.MessageBox]::Show($message,'Confirm power plan change',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning) -ne [Windows.Forms.DialogResult]::Yes){return}
-  try{
-    $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-    if(-not (Test-Path -LiteralPath $recovery)){
-      $active=@($script:powerPlans|Where-Object Active|Select-Object -First 1)
-      if($active.Count -eq 0){throw 'Could not identify the current active power plan; no change was made.'}
-      [pscustomobject]@{PreviousGuid=$active[0].Guid;PreviousName=$active[0].Name;RecordedAt=(Get-Date).ToString('o')}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $recovery -Encoding UTF8
-    }
-    & powercfg.exe /setactive $plan.Guid
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the power plan change (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $plan.Guid })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the selected plan as active. The recovery record was kept.'}
-    Log "Activated and verified power plan $($plan.Name) ($($plan.Guid)); original plan saved for restore."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan change failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan change failed')|Out-Null
-  }
-}
-function RestorePowerPlan {
-  $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-  if(-not (Test-Path -LiteralPath $recovery)){
-    [Windows.Forms.MessageBox]::Show('No saved previous power plan was found.','Restore power plan')|Out-Null;return
-  }
-  try{
-    $data=Get-Content -LiteralPath $recovery -Raw|ConvertFrom-Json
-    $savedGuid=[string]$data.PreviousGuid
-    try{$parsedGuid=[guid]::Parse($savedGuid)}catch{throw 'The saved power-plan identifier is invalid; recovery was blocked.'}
-    $available=@(GetPowerPlanEntries)
-    $match=@($available|Where-Object { $_.Guid -eq $parsedGuid.ToString() })
-    if($match.Count -eq 0){throw 'The previously active power plan is no longer installed. It was not recreated or modified.'}
-    if([Windows.Forms.MessageBox]::Show("Restore '$($data.PreviousName)' as the active plan?",'Restore power plan',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
-    $guidText=$parsedGuid.ToString()
-    & powercfg.exe /setactive $guidText
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $guidText })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the original plan as active. The recovery file was kept.'}
-    Remove-Item -LiteralPath $recovery -Force
-    Log "Restored and verified previous power plan $($data.PreviousName) ($($parsedGuid.ToString()))."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan restore failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan restore failed')|Out-Null
-  }
-}
-
-$h=New-Object Windows.Forms.Label;$h.Text='UHD 620 OVERDRIVE  |  PERFORMANCE • PRIVACY • CONTROL';$h.Font=New-Object Drawing.Font('Segoe UI',15);$h.ForeColor=[Drawing.Color]::DeepSkyBlue;$h.Location='20,15';$h.Size='850,35';$f.Controls.Add($h)
-$t=New-Object Windows.Forms.TabControl;$t.Location='20,60';$t.Size='880,510';$t.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($t)
-function Tab($name){$p=New-Object Windows.Forms.TabPage;$p.Text=$name;$p.BackColor=[Drawing.Color]::FromArgb(29,35,45);$p.ForeColor=[Drawing.Color]::Gainsboro;$t.TabPages.Add($p)|Out-Null;return $p}
-function Btn($p,$label,$x,$y,$w=180){$b=New-Object Windows.Forms.Button;$b.Text=$label;$b.Location=New-Object Drawing.Point($x,$y);$b.Size=New-Object Drawing.Size($w,38);$b.BackColor=[Drawing.Color]::FromArgb(45,91,130);$b.ForeColor='White';$p.Controls.Add($b);return $b}
-$home=Tab 'Dashboard'
-$intro=New-Object Windows.Forms.Label;$intro.Text='Scan first. Review changes before applying the full optimization.';$intro.Location='20,18';$intro.Size='800,30';$home.Controls.Add($intro)
-$scan=Btn $home 'Scan hardware' 20 65
-$full=Btn $home 'FULL OPTIMIZATION' 215 65 220
-$export=Btn $home 'Export report' 450 65
-$script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
-$privacy=Tab 'Privacy & AI'
-$pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
-$sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
-$script:privacyToggles=@{}
-$toggleDefs=@(
-  @{Key='Advertising ID';Text='Disable advertising ID';X=20;Y=108;W=240},
-  @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
-  @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
-  @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
-  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
-)
-foreach($def in $toggleDefs){
-  $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
-  $script:privacyToggles[$def.Key]=$cb
-  $key=$def.Key
-  $cb.Add_CheckedChanged({
-    param($sender,$eventArgs)
-    if($script:loadingPrivacyToggles){return}
-    try{
-      if(ApplyPrivacyToggle $key $sender.Checked){RefreshBackupList}
-      else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
-    }catch{
-      Log "Privacy toggle failed ($key): $($_.Exception.Message)"
-      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Toggle failed')|Out-Null
-      $script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-    }
-  }.GetNewClosure())
-}
-$script:loadingPrivacyToggles=$true
-SyncPrivacyToggles
-$script:loadingPrivacyToggles=$false
-$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
-$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
-$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
-$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
-$startup=Tab 'Startup'
-$stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
-$stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
-$script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
-$stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
-$script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
-$stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
-$stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
-$tasksTab=Tab 'Scheduled Tasks'
-$taskIntro=New-Object Windows.Forms.Label;$taskIntro.Text='Review scheduled tasks. Microsoft tasks are protected and view-only; only third-party/custom tasks can be disabled. Disabling may affect updates or app maintenance.';$taskIntro.Location='20,12';$taskIntro.Size='820,42';$tasksTab.Controls.Add($taskIntro)
-$taskRefresh=Btn $tasksTab 'Refresh task list' 20 60 190;$taskRefresh.Add_Click({RefreshTaskList})
-$script:taskList=New-Object Windows.Forms.ListBox;$script:taskList.Location='20,110';$script:taskList.Size='820,125';$script:taskList.Anchor='Top,Left,Right';$tasksTab.Controls.Add($script:taskList)
-$taskDisable=Btn $tasksTab 'Disable selected task' 20 245 210;$taskDisable.Add_Click({DisableSelectedTask})
-$script:taskRecoveryList=New-Object Windows.Forms.ListBox;$script:taskRecoveryList.Location='20,315';$script:taskRecoveryList.Size='820,90';$script:taskRecoveryList.Anchor='Top,Bottom,Left,Right';$tasksTab.Controls.Add($script:taskRecoveryList)
-$taskRestore=Btn $tasksTab 'Restore selected task' 20 420 210;$taskRestore.Add_Click({RestoreSelectedTask})
-$taskNote=New-Object Windows.Forms.Label;$taskNote.Text='Only the enabled/disabled state is changed. Task definitions are not edited or deleted.';$taskNote.Location='250,425';$taskNote.Size='570,30';$tasksTab.Controls.Add($taskNote)
-
-$powerTab=Tab 'Power Plan'
-$powerIntro=New-Object Windows.Forms.Label;$powerIntro.Text='Choose an existing Windows power plan. The tool does not edit CPU boost, voltage, processor limits, or hidden power settings.';$powerIntro.Location='20,15';$powerIntro.Size='820,42';$powerTab.Controls.Add($powerIntro)
-$powerRefresh=Btn $powerTab 'Refresh plans' 20 70 170;$powerRefresh.Add_Click({try{RefreshPowerPlans}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan scan failed')|Out-Null}})
-$script:powerPlanList=New-Object Windows.Forms.ListBox;$script:powerPlanList.Location='20,125';$script:powerPlanList.Size='820,210';$script:powerPlanList.Anchor='Top,Bottom,Left,Right';$powerTab.Controls.Add($script:powerPlanList)
-$powerApply=Btn $powerTab 'Activate selected plan' 20 355 210;$powerApply.Add_Click({SetSelectedPowerPlan})
-$powerRestore=Btn $powerTab 'Restore previous plan' 245 355 210;$powerRestore.Add_Click({RestorePowerPlan})
-$script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.Text='Power plan inventory not loaded.';$script:powerPlanStatus.Location='20,415';$script:powerPlanStatus.Size='800,30';$powerTab.Controls.Add($script:powerPlanStatus)
-$powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
-
-$gaming=Tab 'Gaming'
-$gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
-$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
-$gb=Btn $gaming 'Apply temporary game priority' 20 100 240;$gb.Add_Click({GamePriority})
-$gn=New-Object Windows.Forms.Label;$gn.Text='Uses AboveNormal priority only; no realtime priority, process termination, or permanent service changes.';$gn.Location='20,155';$gn.Size='780,40';$gaming.Controls.Add($gn)
-$diagnostics=Tab 'Diagnose'
-$db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
-$eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
-$bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
-$baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
-$script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
-$script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
-$scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-[void]$f.ShowDialog()
-){[Windows.Forms.MessageBox]::Show('Enter a valid game process name, without .exe.','Game profile')|Out-Null;return}
+  if($name -notmatch '^[A-Za-z0-9_.-]+$'){[Windows.Forms.MessageBox]::Show('Enter a valid game process name, without .exe.','Game profile')|Out-Null;return}
   $priority=[string]$script:gamePriority.SelectedItem
   if($priority -notin @('Normal','AboveNormal')){$priority='AboveNormal'}
   $profiles=@(GetGameProfiles|Where-Object {$_.ProcessName -ine $name})
   $profiles+= [pscustomobject]@{ProcessName=$name;PriorityClass=$priority}
-  SaveGameProfiles $profiles;RefreshGameProfiles;Log "Saved game profile for $name ($priority)."
+  SaveGameProfiles $profiles
+  RefreshGameProfiles
+  Log "Saved game profile for $name ($priority)."
 }
 function SelectGameProfile {
   $index=$script:gameProfileList.SelectedIndex
   if($index -lt 0 -or $index -ge $script:gameProfiles.Count){return $false}
-  $profile=$script:gameProfiles[$index];$script:game.Text=$profile.ProcessName;$script:gamePriority.SelectedItem=$profile.PriorityClass
+  $profile=$script:gameProfiles[$index]
+  $script:game.Text=$profile.ProcessName
+  $script:gamePriority.SelectedItem=$profile.PriorityClass
   return $true
 }
 function DeleteGameProfile {
@@ -882,176 +542,13 @@ function DeleteGameProfile {
   $answer=[Windows.Forms.MessageBox]::Show("Delete the saved profile for $($profile.ProcessName)? This does not affect a running game.",'Delete game profile',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
   if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
   $profiles=@(GetGameProfiles|Where-Object {$_.ProcessName -ine $profile.ProcessName})
-  SaveGameProfiles $profiles;RefreshGameProfiles;Log "Deleted game profile for $($profile.ProcessName)."
+  SaveGameProfiles $profiles
+  RefreshGameProfiles
+  Log "Deleted game profile for $($profile.ProcessName)."
 }
 function GetRunningGameProcesses {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
-  if($name -notmatch '^[A-Za-z0-9_.-]+$f=New-Object Windows.Forms.Form
-$f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
-$f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
-
-function GetPowerPlanEntries {
-  $items=New-Object System.Collections.Generic.List[object]
-  $output=& powercfg.exe /list 2>&1
-  if($LASTEXITCODE -ne 0){throw "powercfg /list failed: $($output -join ' ')"}
-  foreach($line in $output){
-    if([string]$line -match '([A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})\s+\((.*?)\)(\s+\*)?'){
-      $items.Add([pscustomobject]@{Name=$matches[2].Trim();Guid=$matches[1];Active=([string]$line -match '\*')})
-    }
-  }
-  return $items
-}
-function RefreshPowerPlans {
-  $script:powerPlanList.Items.Clear()
-  $script:powerPlans=@(GetPowerPlanEntries)
-  foreach($plan in $script:powerPlans){
-    $suffix=if($plan.Active){' [ACTIVE]'}else{''}
-    [void]$script:powerPlanList.Items.Add("$($plan.Name)$suffix  —  $($plan.Guid)")
-  }
-  $script:powerPlanStatus.Text="Detected $($script:powerPlans.Count) available power plan(s)."
-}
-function SetSelectedPowerPlan {
-  $index=$script:powerPlanList.SelectedIndex
-  if($index -lt 0 -or $index -ge $script:powerPlans.Count){
-    [Windows.Forms.MessageBox]::Show('Select a power plan first.','Power plan')|Out-Null;return
-  }
-  $plan=$script:powerPlans[$index]
-  if($plan.Active){[Windows.Forms.MessageBox]::Show('That power plan is already active.','Power plan')|Out-Null;return}
-  $message="Activate '$($plan.Name)'? This changes only the active Windows power plan. High-performance plans can increase heat, fan noise, and battery use."
-  if([Windows.Forms.MessageBox]::Show($message,'Confirm power plan change',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning) -ne [Windows.Forms.DialogResult]::Yes){return}
-  try{
-    $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-    if(-not (Test-Path -LiteralPath $recovery)){
-      $active=@($script:powerPlans|Where-Object Active|Select-Object -First 1)
-      if($active.Count -eq 0){throw 'Could not identify the current active power plan; no change was made.'}
-      [pscustomobject]@{PreviousGuid=$active[0].Guid;PreviousName=$active[0].Name;RecordedAt=(Get-Date).ToString('o')}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $recovery -Encoding UTF8
-    }
-    & powercfg.exe /setactive $plan.Guid
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the power plan change (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $plan.Guid })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the selected plan as active. The recovery record was kept.'}
-    Log "Activated and verified power plan $($plan.Name) ($($plan.Guid)); original plan saved for restore."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan change failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan change failed')|Out-Null
-  }
-}
-function RestorePowerPlan {
-  $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-  if(-not (Test-Path -LiteralPath $recovery)){
-    [Windows.Forms.MessageBox]::Show('No saved previous power plan was found.','Restore power plan')|Out-Null;return
-  }
-  try{
-    $data=Get-Content -LiteralPath $recovery -Raw|ConvertFrom-Json
-    $savedGuid=[string]$data.PreviousGuid
-    try{$parsedGuid=[guid]::Parse($savedGuid)}catch{throw 'The saved power-plan identifier is invalid; recovery was blocked.'}
-    $available=@(GetPowerPlanEntries)
-    $match=@($available|Where-Object { $_.Guid -eq $parsedGuid.ToString() })
-    if($match.Count -eq 0){throw 'The previously active power plan is no longer installed. It was not recreated or modified.'}
-    if([Windows.Forms.MessageBox]::Show("Restore '$($data.PreviousName)' as the active plan?",'Restore power plan',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
-    $guidText=$parsedGuid.ToString()
-    & powercfg.exe /setactive $guidText
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $guidText })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the original plan as active. The recovery file was kept.'}
-    Remove-Item -LiteralPath $recovery -Force
-    Log "Restored and verified previous power plan $($data.PreviousName) ($($parsedGuid.ToString()))."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan restore failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan restore failed')|Out-Null
-  }
-}
-
-$h=New-Object Windows.Forms.Label;$h.Text='UHD 620 OVERDRIVE  |  PERFORMANCE • PRIVACY • CONTROL';$h.Font=New-Object Drawing.Font('Segoe UI',15);$h.ForeColor=[Drawing.Color]::DeepSkyBlue;$h.Location='20,15';$h.Size='850,35';$f.Controls.Add($h)
-$t=New-Object Windows.Forms.TabControl;$t.Location='20,60';$t.Size='880,510';$t.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($t)
-function Tab($name){$p=New-Object Windows.Forms.TabPage;$p.Text=$name;$p.BackColor=[Drawing.Color]::FromArgb(29,35,45);$p.ForeColor=[Drawing.Color]::Gainsboro;$t.TabPages.Add($p)|Out-Null;return $p}
-function Btn($p,$label,$x,$y,$w=180){$b=New-Object Windows.Forms.Button;$b.Text=$label;$b.Location=New-Object Drawing.Point($x,$y);$b.Size=New-Object Drawing.Size($w,38);$b.BackColor=[Drawing.Color]::FromArgb(45,91,130);$b.ForeColor='White';$p.Controls.Add($b);return $b}
-$home=Tab 'Dashboard'
-$intro=New-Object Windows.Forms.Label;$intro.Text='Scan first. Review changes before applying the full optimization.';$intro.Location='20,18';$intro.Size='800,30';$home.Controls.Add($intro)
-$scan=Btn $home 'Scan hardware' 20 65
-$full=Btn $home 'FULL OPTIMIZATION' 215 65 220
-$export=Btn $home 'Export report' 450 65
-$script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
-$privacy=Tab 'Privacy & AI'
-$pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
-$sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
-$script:privacyToggles=@{}
-$toggleDefs=@(
-  @{Key='Advertising ID';Text='Disable advertising ID';X=20;Y=108;W=240},
-  @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
-  @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
-  @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
-  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
-)
-foreach($def in $toggleDefs){
-  $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
-  $script:privacyToggles[$def.Key]=$cb
-  $key=$def.Key
-  $cb.Add_CheckedChanged({
-    param($sender,$eventArgs)
-    if($script:loadingPrivacyToggles){return}
-    try{
-      if(ApplyPrivacyToggle $key $sender.Checked){RefreshBackupList}
-      else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
-    }catch{
-      Log "Privacy toggle failed ($key): $($_.Exception.Message)"
-      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Toggle failed')|Out-Null
-      $script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-    }
-  }.GetNewClosure())
-}
-$script:loadingPrivacyToggles=$true
-SyncPrivacyToggles
-$script:loadingPrivacyToggles=$false
-$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
-$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
-$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
-$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
-$startup=Tab 'Startup'
-$stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
-$stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
-$script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
-$stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
-$script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
-$stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
-$stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
-$tasksTab=Tab 'Scheduled Tasks'
-$taskIntro=New-Object Windows.Forms.Label;$taskIntro.Text='Review scheduled tasks. Microsoft tasks are protected and view-only; only third-party/custom tasks can be disabled. Disabling may affect updates or app maintenance.';$taskIntro.Location='20,12';$taskIntro.Size='820,42';$tasksTab.Controls.Add($taskIntro)
-$taskRefresh=Btn $tasksTab 'Refresh task list' 20 60 190;$taskRefresh.Add_Click({RefreshTaskList})
-$script:taskList=New-Object Windows.Forms.ListBox;$script:taskList.Location='20,110';$script:taskList.Size='820,125';$script:taskList.Anchor='Top,Left,Right';$tasksTab.Controls.Add($script:taskList)
-$taskDisable=Btn $tasksTab 'Disable selected task' 20 245 210;$taskDisable.Add_Click({DisableSelectedTask})
-$script:taskRecoveryList=New-Object Windows.Forms.ListBox;$script:taskRecoveryList.Location='20,315';$script:taskRecoveryList.Size='820,90';$script:taskRecoveryList.Anchor='Top,Bottom,Left,Right';$tasksTab.Controls.Add($script:taskRecoveryList)
-$taskRestore=Btn $tasksTab 'Restore selected task' 20 420 210;$taskRestore.Add_Click({RestoreSelectedTask})
-$taskNote=New-Object Windows.Forms.Label;$taskNote.Text='Only the enabled/disabled state is changed. Task definitions are not edited or deleted.';$taskNote.Location='250,425';$taskNote.Size='570,30';$tasksTab.Controls.Add($taskNote)
-
-$powerTab=Tab 'Power Plan'
-$powerIntro=New-Object Windows.Forms.Label;$powerIntro.Text='Choose an existing Windows power plan. The tool does not edit CPU boost, voltage, processor limits, or hidden power settings.';$powerIntro.Location='20,15';$powerIntro.Size='820,42';$powerTab.Controls.Add($powerIntro)
-$powerRefresh=Btn $powerTab 'Refresh plans' 20 70 170;$powerRefresh.Add_Click({try{RefreshPowerPlans}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan scan failed')|Out-Null}})
-$script:powerPlanList=New-Object Windows.Forms.ListBox;$script:powerPlanList.Location='20,125';$script:powerPlanList.Size='820,210';$script:powerPlanList.Anchor='Top,Bottom,Left,Right';$powerTab.Controls.Add($script:powerPlanList)
-$powerApply=Btn $powerTab 'Activate selected plan' 20 355 210;$powerApply.Add_Click({SetSelectedPowerPlan})
-$powerRestore=Btn $powerTab 'Restore previous plan' 245 355 210;$powerRestore.Add_Click({RestorePowerPlan})
-$script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.Text='Power plan inventory not loaded.';$script:powerPlanStatus.Location='20,415';$script:powerPlanStatus.Size='800,30';$powerTab.Controls.Add($script:powerPlanStatus)
-$powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
-
-$gaming=Tab 'Gaming'
-$gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
-$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
-$gb=Btn $gaming 'Apply temporary game priority' 20 100 240;$gb.Add_Click({GamePriority})
-$gn=New-Object Windows.Forms.Label;$gn.Text='Uses AboveNormal priority only; no realtime priority, process termination, or permanent service changes.';$gn.Location='20,155';$gn.Size='780,40';$gaming.Controls.Add($gn)
-$diagnostics=Tab 'Diagnose'
-$db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
-$eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
-$bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
-$baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
-$script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
-$script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
-$scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-[void]$f.ShowDialog()
-){return @()}
+  if($name -notmatch '^[A-Za-z0-9_.-]+$'){return @()}
   return @(Get-Process -Name $name -ErrorAction SilentlyContinue)
 }
 function RefreshGameProcessStatus {
@@ -1062,172 +559,7 @@ function RefreshGameProcessStatus {
 }
 function GamePriority {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
-  if($name -notmatch '^[A-Za-z0-9_.-]+$f=New-Object Windows.Forms.Form
-$f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
-$f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
-
-function GetPowerPlanEntries {
-  $items=New-Object System.Collections.Generic.List[object]
-  $output=& powercfg.exe /list 2>&1
-  if($LASTEXITCODE -ne 0){throw "powercfg /list failed: $($output -join ' ')"}
-  foreach($line in $output){
-    if([string]$line -match '([A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})\s+\((.*?)\)(\s+\*)?'){
-      $items.Add([pscustomobject]@{Name=$matches[2].Trim();Guid=$matches[1];Active=([string]$line -match '\*')})
-    }
-  }
-  return $items
-}
-function RefreshPowerPlans {
-  $script:powerPlanList.Items.Clear()
-  $script:powerPlans=@(GetPowerPlanEntries)
-  foreach($plan in $script:powerPlans){
-    $suffix=if($plan.Active){' [ACTIVE]'}else{''}
-    [void]$script:powerPlanList.Items.Add("$($plan.Name)$suffix  —  $($plan.Guid)")
-  }
-  $script:powerPlanStatus.Text="Detected $($script:powerPlans.Count) available power plan(s)."
-}
-function SetSelectedPowerPlan {
-  $index=$script:powerPlanList.SelectedIndex
-  if($index -lt 0 -or $index -ge $script:powerPlans.Count){
-    [Windows.Forms.MessageBox]::Show('Select a power plan first.','Power plan')|Out-Null;return
-  }
-  $plan=$script:powerPlans[$index]
-  if($plan.Active){[Windows.Forms.MessageBox]::Show('That power plan is already active.','Power plan')|Out-Null;return}
-  $message="Activate '$($plan.Name)'? This changes only the active Windows power plan. High-performance plans can increase heat, fan noise, and battery use."
-  if([Windows.Forms.MessageBox]::Show($message,'Confirm power plan change',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning) -ne [Windows.Forms.DialogResult]::Yes){return}
-  try{
-    $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-    if(-not (Test-Path -LiteralPath $recovery)){
-      $active=@($script:powerPlans|Where-Object Active|Select-Object -First 1)
-      if($active.Count -eq 0){throw 'Could not identify the current active power plan; no change was made.'}
-      [pscustomobject]@{PreviousGuid=$active[0].Guid;PreviousName=$active[0].Name;RecordedAt=(Get-Date).ToString('o')}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $recovery -Encoding UTF8
-    }
-    & powercfg.exe /setactive $plan.Guid
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the power plan change (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $plan.Guid })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the selected plan as active. The recovery record was kept.'}
-    Log "Activated and verified power plan $($plan.Name) ($($plan.Guid)); original plan saved for restore."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan change failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan change failed')|Out-Null
-  }
-}
-function RestorePowerPlan {
-  $recovery=Join-Path $Root 'PowerPlanRecovery.json'
-  if(-not (Test-Path -LiteralPath $recovery)){
-    [Windows.Forms.MessageBox]::Show('No saved previous power plan was found.','Restore power plan')|Out-Null;return
-  }
-  try{
-    $data=Get-Content -LiteralPath $recovery -Raw|ConvertFrom-Json
-    $savedGuid=[string]$data.PreviousGuid
-    try{$parsedGuid=[guid]::Parse($savedGuid)}catch{throw 'The saved power-plan identifier is invalid; recovery was blocked.'}
-    $available=@(GetPowerPlanEntries)
-    $match=@($available|Where-Object { $_.Guid -eq $parsedGuid.ToString() })
-    if($match.Count -eq 0){throw 'The previously active power plan is no longer installed. It was not recreated or modified.'}
-    if([Windows.Forms.MessageBox]::Show("Restore '$($data.PreviousName)' as the active plan?",'Restore power plan',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
-    $guidText=$parsedGuid.ToString()
-    & powercfg.exe /setactive $guidText
-    if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $guidText })
-    if($verified.Count -ne 1){throw 'Windows did not confirm the original plan as active. The recovery file was kept.'}
-    Remove-Item -LiteralPath $recovery -Force
-    Log "Restored and verified previous power plan $($data.PreviousName) ($($parsedGuid.ToString()))."
-    RefreshPowerPlans
-  }catch{
-    Log "Power plan restore failed: $($_.Exception.Message)"
-    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan restore failed')|Out-Null
-  }
-}
-
-$h=New-Object Windows.Forms.Label;$h.Text='UHD 620 OVERDRIVE  |  PERFORMANCE • PRIVACY • CONTROL';$h.Font=New-Object Drawing.Font('Segoe UI',15);$h.ForeColor=[Drawing.Color]::DeepSkyBlue;$h.Location='20,15';$h.Size='850,35';$f.Controls.Add($h)
-$t=New-Object Windows.Forms.TabControl;$t.Location='20,60';$t.Size='880,510';$t.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($t)
-function Tab($name){$p=New-Object Windows.Forms.TabPage;$p.Text=$name;$p.BackColor=[Drawing.Color]::FromArgb(29,35,45);$p.ForeColor=[Drawing.Color]::Gainsboro;$t.TabPages.Add($p)|Out-Null;return $p}
-function Btn($p,$label,$x,$y,$w=180){$b=New-Object Windows.Forms.Button;$b.Text=$label;$b.Location=New-Object Drawing.Point($x,$y);$b.Size=New-Object Drawing.Size($w,38);$b.BackColor=[Drawing.Color]::FromArgb(45,91,130);$b.ForeColor='White';$p.Controls.Add($b);return $b}
-$home=Tab 'Dashboard'
-$intro=New-Object Windows.Forms.Label;$intro.Text='Scan first. Review changes before applying the full optimization.';$intro.Location='20,18';$intro.Size='800,30';$home.Controls.Add($intro)
-$scan=Btn $home 'Scan hardware' 20 65
-$full=Btn $home 'FULL OPTIMIZATION' 215 65 220
-$export=Btn $home 'Export report' 450 65
-$script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
-$privacy=Tab 'Privacy & AI'
-$pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
-$sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
-$script:privacyToggles=@{}
-$toggleDefs=@(
-  @{Key='Advertising ID';Text='Disable advertising ID';X=20;Y=108;W=240},
-  @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
-  @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
-  @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
-  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
-)
-foreach($def in $toggleDefs){
-  $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
-  $script:privacyToggles[$def.Key]=$cb
-  $key=$def.Key
-  $cb.Add_CheckedChanged({
-    param($sender,$eventArgs)
-    if($script:loadingPrivacyToggles){return}
-    try{
-      if(ApplyPrivacyToggle $key $sender.Checked){RefreshBackupList}
-      else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
-    }catch{
-      Log "Privacy toggle failed ($key): $($_.Exception.Message)"
-      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Toggle failed')|Out-Null
-      $script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-    }
-  }.GetNewClosure())
-}
-$script:loadingPrivacyToggles=$true
-SyncPrivacyToggles
-$script:loadingPrivacyToggles=$false
-$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
-$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
-$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
-$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
-$startup=Tab 'Startup'
-$stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
-$stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
-$script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
-$stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
-$script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
-$stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
-$stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
-$tasksTab=Tab 'Scheduled Tasks'
-$taskIntro=New-Object Windows.Forms.Label;$taskIntro.Text='Review scheduled tasks. Microsoft tasks are protected and view-only; only third-party/custom tasks can be disabled. Disabling may affect updates or app maintenance.';$taskIntro.Location='20,12';$taskIntro.Size='820,42';$tasksTab.Controls.Add($taskIntro)
-$taskRefresh=Btn $tasksTab 'Refresh task list' 20 60 190;$taskRefresh.Add_Click({RefreshTaskList})
-$script:taskList=New-Object Windows.Forms.ListBox;$script:taskList.Location='20,110';$script:taskList.Size='820,125';$script:taskList.Anchor='Top,Left,Right';$tasksTab.Controls.Add($script:taskList)
-$taskDisable=Btn $tasksTab 'Disable selected task' 20 245 210;$taskDisable.Add_Click({DisableSelectedTask})
-$script:taskRecoveryList=New-Object Windows.Forms.ListBox;$script:taskRecoveryList.Location='20,315';$script:taskRecoveryList.Size='820,90';$script:taskRecoveryList.Anchor='Top,Bottom,Left,Right';$tasksTab.Controls.Add($script:taskRecoveryList)
-$taskRestore=Btn $tasksTab 'Restore selected task' 20 420 210;$taskRestore.Add_Click({RestoreSelectedTask})
-$taskNote=New-Object Windows.Forms.Label;$taskNote.Text='Only the enabled/disabled state is changed. Task definitions are not edited or deleted.';$taskNote.Location='250,425';$taskNote.Size='570,30';$tasksTab.Controls.Add($taskNote)
-
-$powerTab=Tab 'Power Plan'
-$powerIntro=New-Object Windows.Forms.Label;$powerIntro.Text='Choose an existing Windows power plan. The tool does not edit CPU boost, voltage, processor limits, or hidden power settings.';$powerIntro.Location='20,15';$powerIntro.Size='820,42';$powerTab.Controls.Add($powerIntro)
-$powerRefresh=Btn $powerTab 'Refresh plans' 20 70 170;$powerRefresh.Add_Click({try{RefreshPowerPlans}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Power plan scan failed')|Out-Null}})
-$script:powerPlanList=New-Object Windows.Forms.ListBox;$script:powerPlanList.Location='20,125';$script:powerPlanList.Size='820,210';$script:powerPlanList.Anchor='Top,Bottom,Left,Right';$powerTab.Controls.Add($script:powerPlanList)
-$powerApply=Btn $powerTab 'Activate selected plan' 20 355 210;$powerApply.Add_Click({SetSelectedPowerPlan})
-$powerRestore=Btn $powerTab 'Restore previous plan' 245 355 210;$powerRestore.Add_Click({RestorePowerPlan})
-$script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.Text='Power plan inventory not loaded.';$script:powerPlanStatus.Location='20,415';$script:powerPlanStatus.Size='800,30';$powerTab.Controls.Add($script:powerPlanStatus)
-$powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
-
-$gaming=Tab 'Gaming'
-$gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
-$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
-$gb=Btn $gaming 'Apply temporary game priority' 20 100 240;$gb.Add_Click({GamePriority})
-$gn=New-Object Windows.Forms.Label;$gn.Text='Uses AboveNormal priority only; no realtime priority, process termination, or permanent service changes.';$gn.Location='20,155';$gn.Size='780,40';$gaming.Controls.Add($gn)
-$diagnostics=Tab 'Diagnose'
-$db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
-$eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
-$bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
-$baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
-$script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
-$script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
-$scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
-[void]$f.ShowDialog()
-){[Windows.Forms.MessageBox]::Show('Enter a valid game process name, without .exe.','Gaming')|Out-Null;return}
+  if($name -notmatch '^[A-Za-z0-9_.-]+$'){[Windows.Forms.MessageBox]::Show('Enter a valid game process name, without .exe.','Gaming')|Out-Null;return}
   $processes=@(GetRunningGameProcesses)
   if($processes.Count -eq 0){[Windows.Forms.MessageBox]::Show("No running process named $name was found. Start the game first.",'Gaming')|Out-Null;RefreshGameProcessStatus;return}
   $priority=[string]$script:gamePriority.SelectedItem
@@ -1408,10 +740,28 @@ $script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.T
 $powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
 
 $gaming=Tab 'Gaming'
-$gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
-$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
-$gb=Btn $gaming 'Apply temporary game priority' 20 100 240;$gb.Add_Click({GamePriority})
-$gn=New-Object Windows.Forms.Label;$gn.Text='Uses AboveNormal priority only; no realtime priority, process termination, or permanent service changes.';$gn.Location='20,155';$gn.Size='780,40';$gaming.Controls.Add($gn)
+$gl=New-Object Windows.Forms.Label;$gl.Text='Game process name (without .exe):';$gl.Location='20,20';$gl.Size='500,22';$gaming.Controls.Add($gl)
+$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,45';$script:game.Size='260,25';$gaming.Controls.Add($script:game)
+$gpl=New-Object Windows.Forms.Label;$gpl.Text='Priority:';$gpl.Location='300,20';$gpl.Size='80,22';$gaming.Controls.Add($gpl)
+$script:gamePriority=New-Object Windows.Forms.ComboBox;$script:gamePriority.DropDownStyle='DropDownList';$script:gamePriority.Items.AddRange([object[]]@('Normal','AboveNormal'));$script:gamePriority.SelectedItem='AboveNormal';$script:gamePriority.Location='300,45';$script:gamePriority.Size='150,25';$gaming.Controls.Add($script:gamePriority)
+$gb=Btn $gaming 'Apply to running game' 20 90 220;$gb.Add_Click({GamePriority})
+$gs=Btn $gaming 'Save / update profile' 255 90 220;$gs.Add_Click({SaveGameProfile})
+$gr=Btn $gaming 'Restore changed priorities' 490 90 240;$gr.Add_Click({RestoreGamePriorities})
+$script:gameProcessStatus=New-Object Windows.Forms.Label;$script:gameProcessStatus.Text='No matching game process currently detected.';$script:gameProcessStatus.Location='20,135';$script:gameProcessStatus.Size='800,55';$gaming.Controls.Add($script:gameProcessStatus)
+$gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,210';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
+$script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,235';$script:gameProfileList.Size='420,230';$gaming.Controls.Add($script:gameProfileList)
+$script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
+$gload=Btn $gaming 'Load selected' 465 235 180;$gload.Add_Click({[void](SelectGameProfile)})
+$gdel=Btn $gaming 'Delete selected' 465 280 180;$gdel.Add_Click({DeleteGameProfile})
+$grefresh=Btn $gaming 'Refresh profiles / process' 465 325 210;$grefresh.Add_Click({RefreshGameProfiles;RefreshGameProcessStatus})
+$script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,485';$script:gameProfileStatus.Size='800,35';$gaming.Controls.Add($script:gameProfileStatus)
+$gn=New-Object Windows.Forms.Label;$gn.Text='Only Normal and AboveNormal are offered. Priority is temporary; exiting a game destroys its process and its priority setting.';$gn.Location='20,530';$gn.Size='820,45';$gaming.Controls.Add($gn)
+$script:gamePriorityRecovery=@{}
+$script:gameProfiles=@()
+RefreshGameProfiles
+$script:gameMonitor=New-Object Windows.Forms.Timer;$script:gameMonitor.Interval=2500
+$script:gameMonitor.Add_Tick({RefreshGameProcessStatus})
+$script:gameMonitor.Start()
 $diagnostics=Tab 'Diagnose'
 $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
@@ -1420,5 +770,6 @@ $baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveB
 $script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
+${'$'}f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
