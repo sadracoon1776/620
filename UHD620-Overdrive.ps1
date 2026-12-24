@@ -86,7 +86,10 @@ function RestoreSelectedBackup {
       if(Test-Path -LiteralPath $data.Path){
         Remove-ItemProperty -LiteralPath $data.Path -Name $data.Name -ErrorAction SilentlyContinue
       }
-      New-ItemProperty -LiteralPath $data.Path -Name $data.Name -PropertyType $kind -Value $data.Value -Force | Out-Null
+      $restoreValue=$data.Value
+      if($kind -eq 'Binary'){$restoreValue=[byte[]]$data.Value}
+      if($kind -eq 'MultiString'){$restoreValue=[string[]]$data.Value}
+      New-ItemProperty -LiteralPath $data.Path -Name $data.Name -PropertyType $kind -Value $restoreValue -Force | Out-Null
     }else{
       if(Test-Path -LiteralPath $data.Path){
         Remove-ItemProperty -LiteralPath $data.Path -Name $data.Name -ErrorAction SilentlyContinue
