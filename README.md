@@ -20,18 +20,19 @@ A general-purpose Windows PC optimizer with diagnostics, reversible cleanup cont
 1. Optimize — safe, reversible Windows and graphics configuration.
 2. Gaming — save per-game process profiles, detect matching running processes, apply temporary Normal or AboveNormal priority, track changed process IDs, and restore original priority while the process remains open.
 3. Diagnose — collect CPU load and clock information, RAM usage, GPU driver details, logical-volume free space, provider-reported physical-disk health, battery estimates, uptime, and active power plan.
-4. Privacy & AI — manage individual per-user controls for advertising ID, tailored experiences, consumer suggestions, Windows tips, suggested app installs, Settings suggestions, Widgets visibility, and the Copilot policy where supported.
-5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
-6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
-7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan.
-8. Live Monitor — read-only CPU load, memory use, battery estimates, fixed-volume free space, and active power plan snapshots refreshed every 2.5 seconds.
-9. Processes — inspect running-process RAM, cumulative CPU time, thread count, publisher, executable path and conservative safety classification.
-10. Storage — inspect fixed-volume capacity/free space, Windows-reported disk details, provider-reported physical-disk health, and safe cleanup guidance.
-11. Maintenance — launch built-in Windows Storage, Windows Update and Disk Cleanup tools, plus confirmed read-only SFC/DISM integrity checks.
-12. Driver & Device — inspect Plug-and-Play device status and Windows-reported driver provider/version/date/INF/signature; open Device Manager and Windows Update without installing drivers.
-13. Gaming Session — start a reversible session using the current or another installed Windows power plan; restore the saved original plan when finished or recover it after an unexpected app exit.
-14. Optional game profiles — save conservative per-game recommendations and temporary process settings; Foxhole is one example test workload, not the product's focus.
-15. Optional frame pacing — capture PresentMon frame-time data, review saved captures, compare sessions and open the original CSV.
+4. Privacy & AI — manage individual per-user controls for advertising ID, tailored experiences, consumer suggestions, Windows tips, suggested app installs, Settings suggestions and Widgets visibility.
+5. AI Controls — inspect documented Windows AI policies and packages; reversibly disable supported per-user legacy Copilot, Click to Do and Recall snapshot-saving policies. Device-only Paint and Notepad policies are reported without modification.
+6. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
+7. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
+8. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan.
+9. Live Monitor — read-only CPU load, memory use, battery estimates, fixed-volume free space, and active power plan snapshots refreshed every 2.5 seconds.
+10. Processes — inspect running-process RAM, cumulative CPU time, thread count, publisher, executable path and conservative safety classification.
+11. Storage — inspect fixed-volume capacity/free space, Windows-reported disk details, provider-reported physical-disk health, and safe cleanup guidance.
+12. Maintenance — launch built-in Windows Storage, Windows Update and Disk Cleanup tools, plus confirmed read-only SFC/DISM integrity checks.
+13. Driver & Device — inspect Plug-and-Play device status and Windows-reported driver provider/version/date/INF/signature; open Device Manager and Windows Update without installing drivers.
+14. Gaming Session — start a reversible session using the current or another installed Windows power plan; restore the saved original plan when finished or recover it after an unexpected app exit.
+15. Optional game profiles — save conservative per-game recommendations and temporary process settings; Foxhole is one example test workload, not the product's focus.
+16. Optional frame pacing — capture PresentMon frame-time data, review saved captures, compare sessions and open the original CSV.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -44,7 +45,10 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Privacy & AI tab includes independent reversible checkboxes for advertising ID, tailored experiences, selected consumer suggestions, Windows tips, suggested app installation preference, Settings suggestions, Widgets taskbar icon visibility, and a per-user Copilot policy override where supported. Each change saves a registry snapshot first. These preferences affect optional per-user experiences; they are not a blanket telemetry or background-service shutdown.
 - Each checkbox change asks for confirmation, saves a registry snapshot first, and refreshes the backup list.
 - A read-only scan reports the Windows build, selected per-user privacy values, Copilot and Widgets package presence, and a cautious NPU name hint.
-- Windows build and NPU status are information, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets. The Copilot policy may be ignored on some editions/builds and does not uninstall the app. Recall is not conclusively assessed and is not changed.
+- The AI Controls tab inventories documented Windows AI policies for legacy Copilot, Click to Do, Recall snapshot saving, Paint Cocreator, Paint Generative Fill, Paint Image Creator and Notepad AI, plus current-user Copilot/Recall package presence. It exposes reversible per-user policy controls for legacy Copilot, Click to Do and Recall snapshot saving; every change is confirmed and backed up first.
+- Microsoft marks the legacy Windows Copilot policy as deprecated, and explicitly notes it does not control the newer Copilot app experience. The Copilot package is detected but not automatically uninstalled. Paint AI and Notepad AI are device-level policies, so this version reports their current policy state but does not write machine-wide registry values or request elevation.
+- Disabling Recall snapshot saving can delete snapshots already saved by Recall, as documented by Microsoft; the app warns before applying that policy. It does not remove the Recall optional component. Third-party AI applications are not globally controlled: use their own settings or Windows Installed Apps, opened by the AI Controls tab.
+- Windows build and NPU status are informational, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets.
 - The Startup tab inventories current-user and machine-wide Run entries plus Startup-folder items. It only changes current-user `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` values; machine-wide and folder entries are view-only.
 - Startup Impact Analyzer adds read-only target-path, file-version, publisher/signature (when available), and purpose heuristics. It does not measure actual boot delay or attribute CPU/RAM use to an individual startup entry. It never changes startup configuration.
 - The Processes tab is read-only. It sorts processes by current working-set RAM, displays cumulative CPU seconds (not live CPU percentage), and shows path/publisher metadata when access is permitted. Windows components and session-0 processes are marked protected; user applications are advised to be closed through their own UI. The tool never terminates processes.
