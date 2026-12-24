@@ -52,10 +52,10 @@ jobs:
             }
           }
           $forbidden = @(
-            '\\bStop-Service\\b',
-            '\\bRemove-ScheduledTask\\b',
-            '\\bUnregister-ScheduledTask\\b',
-            '\\bStop-Process\\b'
+            '\bStop-Service\b',
+            '\bRemove-ScheduledTask\b',
+            '\bUnregister-ScheduledTask\b',
+            '\bStop-Process\b'
           )
           foreach ($pattern in $forbidden) {
             if (Select-String -InputObject $source -Pattern $pattern -Quiet) {
