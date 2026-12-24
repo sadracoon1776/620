@@ -23,6 +23,13 @@ function Inventory {
   $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
   $cpu=Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
   $gpu=Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object {$_.Name -match 'Intel|UHD'} | Select-Object -First 1
+  $gpuSignedDriver=$null
+  if($gpu -and $gpu.PNPDeviceID){
+    try{$gpuSignedDriver=Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop|Where-Object {$_.DeviceID -eq $gpu.PNPDeviceID}|Select-Object -First 1}
+    catch{Log "Signed graphics driver details unavailable: $($_.Exception.Message)"}
+  }
+  $directXVersion='Not reported'
+  try{$directXVersion=(Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\DirectX' -Name Version -ErrorAction Stop).Version}catch{}
   $logicalDisks=@()
   try{
     $logicalDisks=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | ForEach-Object {
@@ -56,11 +63,51 @@ function Inventory {
     Windows=[pscustomobject]@{Edition=$os.Caption;Version=$os.Version;Build=$os.BuildNumber;LastBoot=$os.LastBootUpTime;UptimeHours=[math]::Round($uptime.TotalHours,1)}
     Processor=[pscustomobject]@{Name=if($cpu){$cpu.Name}else{'Not detected'};Cores=if($cpu){$cpu.NumberOfCores}else{$null};Threads=if($cpu){$cpu.NumberOfLogicalProcessors}else{$null};CurrentClockMHz=if($cpu){$cpu.CurrentClockSpeed}else{$null};MaxClockMHz=if($cpu){$cpu.MaxClockSpeed}else{$null};LoadPercent=if($cpu){$cpu.LoadPercentage}else{$null}}
     Memory=[pscustomobject]@{TotalGB=$memoryTotalGB;UsedGB=$memoryUsedGB;AvailableGB=$memoryFreeGB;UsedPercent=$memoryUsedPercent}
-    Graphics=[pscustomobject]@{Name=if($gpu){$gpu.Name}else{'Not detected'};DriverVersion=if($gpu){$gpu.DriverVersion}else{'Not detected'};DriverDate=if($gpu){$gpu.DriverDate}else{$null};Status=if($gpu){$gpu.Status}else{'Not detected'};AdapterRAMBytes=if($gpu){$gpu.AdapterRAM}else{$null};VideoProcessor=if($gpu){$gpu.VideoProcessor}else{$null};Note='Adapter RAM is the value reported by Windows; it is not a measurement of shared system memory or a safe VRAM limit.'}
+    Graphics=[pscustomobject]@{Name=if($gpu){$gpu.Name}else{'Not detected'};DriverVersion=if($gpu){$gpu.DriverVersion}else{'Not detected'};DriverDate=if($gpu){$gpu.DriverDate}else{$null};DriverProvider=if($gpuSignedDriver){$gpuSignedDriver.DriverProviderName}else{'Not reported'};DriverINF=if($gpuSignedDriver){$gpuSignedDriver.InfName}else{'Not reported'};DriverSigned=if($gpuSignedDriver){$gpuSignedDriver.IsSigned}else{$null};Status=if($gpu){$gpu.Status}else{'Not detected'};DeviceErrorCode=if($gpu){$gpu.ConfigManagerErrorCode}else{$null};CurrentRefreshRate=if($gpu){$gpu.CurrentRefreshRate}else{$null};VideoMode=if($gpu){$gpu.VideoModeDescription}else{'Not reported'};DirectXRuntimeVersion=$directXVersion;AdapterRAMBytes=if($gpu){$gpu.AdapterRAM}else{$null};VideoProcessor=if($gpu){$gpu.VideoProcessor}else{$null};Note='Adapter RAM is the value reported by Windows; it is not a measurement of shared system memory or a safe VRAM limit. DirectX runtime version does not establish supported feature levels.'}
     Storage=[pscustomobject]@{LogicalVolumes=$logicalDisks;PhysicalDisks=$physicalDisks;PhysicalHealthNote=if($physicalDisks.Count -eq 0){'Physical disk health data is unavailable through the current Windows storage provider.'}else{'Health values are provider-reported and do not replace a manufacturer diagnostic or backup.'}}
     Battery=[pscustomobject]@{Devices=$batteries;Note=if($batteries.Count -eq 0){'No battery telemetry was returned; this is normal on desktops or some systems/providers.'}else{'Windows-reported battery estimates; design capacity and full-charge capacity are not available from this basic query.'}}
     PowerPlan=$activePowerPlan
   }
+}
+function GetGraphicsCompatibility {
+  $adapter=Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|Where-Object {$_.Name -match 'Intel|UHD'}|Select-Object -First 1
+  if(-not $adapter){return [pscustomobject]@{Detected=$false;Summary='No Intel/UHD graphics adapter was identified by Windows.';Recommendations=@('Refresh the driver inventory after checking Device Manager.','Do not install a driver package unless it matches the exact computer model and Windows version.');Driver=$null}}
+  $signed=$null
+  if($adapter.PNPDeviceID){try{$signed=Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop|Where-Object {$_.DeviceID -eq $adapter.PNPDeviceID}|Select-Object -First 1}catch{Log "Graphics signed-driver lookup failed: $($_.Exception.Message)"}}
+  $dx='Not reported'
+  try{$dx=(Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\DirectX' -Name Version -ErrorAction Stop).Version}catch{}
+  $errorCode=$adapter.ConfigManagerErrorCode
+  $health=if($null -eq $errorCode){'Not reported'}elseif([int]$errorCode -eq 0){'Windows reports no device-manager error'}else{"Device Manager error code $errorCode"}
+  $isUhd620=$adapter.Name -match 'UHD Graphics 620'
+  $recommendations=@()
+  if($isUhd620){
+    $recommendations+=@('Start demanding games at 1280×720 with Low graphics; raise resolution or quality one setting at a time.','Reduce shadows, ambient occlusion, reflections and anti-aliasing before lowering texture quality.','Use an in-game frame-rate cap when frame pacing is uneven; avoid forcing global driver overrides.','Close unnecessary browser tabs and overlays before a game; keep adequate free system memory.','Use the laptop on AC power for sustained gaming and compare results under the same Windows power mode.')
+  }else{
+    $recommendations+=@('Use the game’s own graphics preset as the starting point, then adjust one setting at a time.','Prefer in-game resolution, frame-rate and quality controls over undocumented registry tweaks.','Do not treat the Windows AdapterRAM value as dedicated VRAM on integrated graphics.')
+  }
+  if($signed -and -not $signed.IsSigned){$recommendations+= 'Windows does not report this graphics driver as signed; verify the source before installing updates.'}
+  if($null -ne $errorCode -and [int]$errorCode -ne 0){$recommendations+= 'Investigate the adapter status in Device Manager before applying performance tweaks.'}
+  [pscustomobject]@{
+    Detected=$true
+    Adapter=$adapter.Name
+    DriverVersion=$adapter.DriverVersion
+    DriverDate=$adapter.DriverDate
+    DriverProvider=if($signed){$signed.DriverProviderName}else{'Not reported'}
+    DriverINF=if($signed){$signed.InfName}else{'Not reported'}
+    DriverSigned=if($signed){$signed.IsSigned}else{$null}
+    DeviceManagerStatus=$health
+    DirectXRuntimeVersion=$dx
+    CurrentDisplayMode=$adapter.VideoModeDescription
+    CurrentRefreshRate=$adapter.CurrentRefreshRate
+    AdapterRAMBytes=$adapter.AdapterRAM
+    AdapterRAMWarning='Windows-reported adapter memory is not a safe shared-memory limit or a dedicated VRAM measurement.'
+    FeatureLevelStatus='Not queried: this inventory does not claim Direct3D feature-level support.'
+    Recommendations=$recommendations
+  }
+}
+function RefreshGraphicsCompatibility {
+  try{$result=GetGraphicsCompatibility;$script:gpuOutput.Text=$result|ConvertTo-Json -Depth 5;Log 'Read-only graphics compatibility report refreshed.'}
+  catch{$script:gpuOutput.Text="Graphics compatibility scan failed: $($_.Exception.Message)";Log "Graphics compatibility scan failed: $($_.Exception.Message)"}
 }
 function Diagnose {
   try{
@@ -770,6 +817,11 @@ RefreshGameProfiles
 $script:gameMonitor=New-Object Windows.Forms.Timer;$script:gameMonitor.Interval=2500
 $script:gameMonitor.Add_Tick({RefreshGameProcessStatus})
 $script:gameMonitor.Start()
+$gpuTab=Tab 'GPU Compatibility'
+$gpuRefresh=Btn $gpuTab 'Refresh graphics report' 20 20 220;$gpuRefresh.Add_Click({RefreshGraphicsCompatibility})
+$gpuHint=New-Object Windows.Forms.Label;$gpuHint.Text='Read-only adapter and driver checks plus conservative game-setting guidance. No driver, registry, clock, voltage or VRAM changes are made.';$gpuHint.Location='20,70';$gpuHint.Size='830,45';$gpuTab.Controls.Add($gpuHint)
+$script:gpuOutput=New-Object Windows.Forms.TextBox;$script:gpuOutput.Multiline=$true;$script:gpuOutput.ReadOnly=$true;$script:gpuOutput.ScrollBars='Vertical';$script:gpuOutput.Font=New-Object Drawing.Font('Consolas',9);$script:gpuOutput.Location='20,125';$script:gpuOutput.Size='820,440';$script:gpuOutput.Anchor='Top,Bottom,Left,Right';$gpuTab.Controls.Add($script:gpuOutput)
+RefreshGraphicsCompatibility
 $diagnostics=Tab 'Diagnose'
 $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
