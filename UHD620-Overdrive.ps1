@@ -708,6 +708,100 @@ function ShowGamePerformanceMonitor {
   $dialog.Add_FormClosing({if($script:performanceTimer){$script:performanceTimer.Stop();$script:performanceTimer.Dispose()};$script:performanceState=$null})
   [void]$dialog.ShowDialog($f)
 }
+function GetGamePerformanceSessions {
+  $path=Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\game-performance.jsonl'
+  $sessions=New-Object 'System.Collections.Generic.List[object]'
+  if(-not(Test-Path -LiteralPath $path)){return @()}
+  $current=$null
+  foreach($line in (Get-Content -LiteralPath $path -ErrorAction SilentlyContinue)){
+    if([string]::IsNullOrWhiteSpace($line)){continue}
+    try{$sample=$line|ConvertFrom-Json -ErrorAction Stop}catch{continue}
+    if(-not $sample.TimestampUtc -or -not $sample.ProcessName){continue}
+    try{$stamp=[DateTime]::Parse([string]$sample.TimestampUtc,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)}catch{continue}
+    $newSession=$false
+    if(-not $current){$newSession=$true}
+    elseif([string]$sample.ProcessName -ne $current.ProcessName){$newSession=$true}
+    elseif(($stamp-$current.LastSample).TotalSeconds -gt 15){$newSession=$true}
+    if($newSession){
+      $current=[pscustomobject]@{ProcessName=[string]$sample.ProcessName;Start=$stamp;End=$stamp;LastSample=$stamp;Samples=(New-Object 'System.Collections.Generic.List[object]')}
+      $sessions.Add($current)
+    }
+    $cpuValue=0.0;$ramValue=0.0
+    try{$cpuValue=[double]$sample.CpuPercent}catch{}
+    try{$ramValue=[double]$sample.WorkingSetMB}catch{}
+    $current.Samples.Add([pscustomobject]@{CpuPercent=$cpuValue;WorkingSetMB=$ramValue;Timestamp=$stamp})
+    $current.End=$stamp;$current.LastSample=$stamp
+  }
+  return @($sessions.ToArray())
+}
+function ShowGamePerformanceHistory {
+  $dialog=New-Object Windows.Forms.Form
+  $dialog.Text='Game performance history'
+  $dialog.Size=New-Object Drawing.Size(850,570)
+  $dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45)
+  $dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $hint=New-Object Windows.Forms.Label
+  $hint.Text='Sessions are inferred from sample timestamps and process names. Select one session for details or two to compare.'
+  $hint.Location='15,12';$hint.Size='800,35';$dialog.Controls.Add($hint)
+  $list=New-Object Windows.Forms.ListBox
+  $list.Location='15,55';$list.Size='805,220';$list.SelectionMode='MultiExtended'
+  $list.Anchor='Top,Left,Right';$dialog.Controls.Add($list)
+  $details=New-Object Windows.Forms.TextBox
+  $details.Location='15,290';$details.Size='805,190';$details.Multiline=$true
+  $details.ReadOnly=$true;$details.ScrollBars='Vertical'
+  $details.Font=New-Object Drawing.Font('Consolas',9)
+  $details.Anchor='Top,Bottom,Left,Right';$dialog.Controls.Add($details)
+  $refresh=New-Object Windows.Forms.Button
+  $refresh.Text='Refresh history';$refresh.Location='15,490';$refresh.Size='145,35';$dialog.Controls.Add($refresh)
+  $compare=New-Object Windows.Forms.Button
+  $compare.Text='Compare selected';$compare.Location='175,490';$compare.Size='155,35';$dialog.Controls.Add($compare)
+  $close=New-Object Windows.Forms.Button
+  $close.Text='Close';$close.Location='685,490';$close.Size='135,35';$dialog.Controls.Add($close)
+  $script:historyList=$list;$script:historyDetails=$details;$script:historySessions=@()
+  $refresh.Add_Click({
+    $script:historySessions=@(GetGamePerformanceSessions)
+    $script:historyList.Items.Clear()
+    foreach($session in $script:historySessions){
+      $cpu=@($session.Samples|ForEach-Object{[double]$_.CpuPercent})
+      $ram=@($session.Samples|ForEach-Object{[double]$_.WorkingSetMB})
+      $avgCpu=[Math]::Round(($cpu|Measure-Object -Average).Average,1)
+      $peakCpu=[Math]::Round(($cpu|Measure-Object -Maximum).Maximum,1)
+      $avgRam=[Math]::Round(($ram|Measure-Object -Average).Average,1)
+      $peakRam=[Math]::Round(($ram|Measure-Object -Maximum).Maximum,1)
+      $session|Add-Member -NotePropertyName AverageCpu -NotePropertyValue $avgCpu -Force
+      $session|Add-Member -NotePropertyName PeakCpu -NotePropertyValue $peakCpu -Force
+      $session|Add-Member -NotePropertyName AverageRam -NotePropertyValue $avgRam -Force
+      $session|Add-Member -NotePropertyName PeakRam -NotePropertyValue $peakRam -Force
+      $label=('{0} | {1} | {2} samples | CPU avg/peak {3}/{4}% | RAM avg/peak {5}/{6} MB' -f $session.ProcessName,$session.Start.ToLocalTime().ToString('yyyy-MM-dd HH:mm'),$session.Samples.Count,$avgCpu,$peakCpu,$avgRam,$peakRam)
+      [void]$script:historyList.Items.Add($label)
+    }
+    if($script:historySessions.Count -eq 0){$script:historyDetails.Text='No recorded game sessions found. Start the Performance Monitor while a game is running.'}
+    else{$script:historyDetails.Text=('Loaded {0} inferred sessions from the local performance log.' -f $script:historySessions.Count)}
+  })
+  $list.Add_SelectedIndexChanged({
+    $indices=@($script:historyList.SelectedIndices)
+    if($indices.Count -eq 1){
+      $session=$script:historySessions[[int]$indices[0]]
+      $nl=[Environment]::NewLine
+      $script:historyDetails.Text=('Game: {0}{8}Start: {1}{8}End: {2}{8}Samples: {3}{8}Average CPU: {4}%{8}Peak CPU: {5}%{8}Average working set: {6} MB{8}Peak working set: {7} MB{8}{8}CPU is process CPU time normalized to total logical CPU capacity. RAM is aggregate working set.' -f $session.ProcessName,$session.Start.ToLocalTime(),$session.End.ToLocalTime(),$session.Samples.Count,$session.AverageCpu,$session.PeakCpu,$session.AverageRam,$session.PeakRam,$nl)
+    }
+  })
+  $compare.Add_Click({
+    $indices=@($script:historyList.SelectedIndices)
+    if($indices.Count -ne 2){[Windows.Forms.MessageBox]::Show('Select exactly two sessions to compare.','Performance history')|Out-Null;return}
+    $one=$script:historySessions[[int]$indices[0]];$two=$script:historySessions[[int]$indices[1]]
+    $cpuDelta=[Math]::Round(($two.AverageCpu-$one.AverageCpu),1)
+    $ramDelta=[Math]::Round(($two.AverageRam-$one.AverageRam),1)
+    $cpuWord=if($cpuDelta -lt 0){'lower'}elseif($cpuDelta -gt 0){'higher'}else{'unchanged'}
+    $ramWord=if($ramDelta -lt 0){'lower'}elseif($ramDelta -gt 0){'higher'}else{'unchanged'}
+    $nl=[Environment]::NewLine
+    $script:historyDetails.Text=('Session A: {0} — {1}{8}Session B: {2} — {3}{8}{8}Average CPU: {4}% vs {5}% ({6} {7} percentage points){8}Average working set: {9} MB vs {10} MB ({11} {12} MB){8}{8}This compares recorded process CPU and RAM only. It does not establish FPS, GPU load, temperatures, or causation.' -f $one.ProcessName,$one.Start.ToLocalTime(),$two.ProcessName,$two.Start.ToLocalTime(),$one.AverageCpu,$two.AverageCpu,$cpuDelta,$cpuWord,$nl,$one.AverageRam,$two.AverageRam,[Math]::Abs($ramDelta),$ramWord)
+  })
+  $close.Add_Click({$dialog.Close()})
+  $refresh.PerformClick()
+  [void]$dialog.ShowDialog($f)
+}
 function ShowGameGraphicsGuide {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
   if($name -notmatch '^[A-Za-z0-9_.-]+$'){
@@ -963,6 +1057,7 @@ $script:gameGraphicsPreset=New-Object Windows.Forms.ComboBox;$script:gameGraphic
 $gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGameGraphicsGuide})
 $gDetect=Btn $gaming 'Detect running apps' 625 220 200;$gDetect.Add_Click({ShowDetectedGamesDialog})
 $gMonitor=Btn $gaming 'Performance monitor' 690 380 170;$gMonitor.Add_Click({ShowGamePerformanceMonitor})
+$gHistory=Btn $gaming 'Performance history' 690 420 170;$gHistory.Add_Click({ShowGamePerformanceHistory})
 $gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,265';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
 $script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,145';$script:gameProfileList.Anchor='Top,Left,Right';$gaming.Controls.Add($script:gameProfileList)
 $script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
