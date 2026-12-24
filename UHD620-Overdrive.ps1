@@ -77,6 +77,86 @@ function ExportReport {
   Log "Exported diagnostic report: $p"
   [Windows.Forms.MessageBox]::Show("Saved to $p",'UHD 620 Overdrive') | Out-Null
 }
+
+function CompareBenchmark($current) {
+  $baselinePath=Join-Path $Root 'benchmark-baseline.json'
+  if(-not (Test-Path -LiteralPath $baselinePath)){return 'No saved baseline yet. Run a benchmark, then choose Save baseline.'}
+  try{$baseline=Get-Content -LiteralPath $baselinePath -Raw|ConvertFrom-Json}catch{return 'Saved benchmark baseline could not be read.'}
+  $cpuChange=$null;$memoryChange=$null
+  if([double]$baseline.CpuOpsPerSecond -gt 0){$cpuChange=[math]::Round(100*($current.CpuOpsPerSecond-$baseline.CpuOpsPerSecond)/$baseline.CpuOpsPerSecond,1)}
+  if([double]$baseline.MemoryMBPerSecond -gt 0){$memoryChange=[math]::Round(100*($current.MemoryMBPerSecond-$baseline.MemoryMBPerSecond)/$baseline.MemoryMBPerSecond,1)}
+  $cpuText=if($null -ne $cpuChange){"{0:+0.0;-0.0;0.0}% vs baseline" -f $cpuChange}else{'Unavailable'}
+  $memoryText=if($null -ne $memoryChange){"{0:+0.0;-0.0;0.0}% vs baseline" -f $memoryChange}else{'Unavailable'}
+  "CPU throughput: $cpuText$([Environment]::NewLine)Memory copy throughput: $memoryText$([Environment]::NewLine)Baseline saved: $($baseline.Collected)"
+}
+function RunBenchmark {
+  try{
+    $cpuIterations=150000
+    $cpuSum=0.0
+    $cpuWatch=[Diagnostics.Stopwatch]::StartNew()
+    for($i=1;$i -le $cpuIterations;$i++){$cpuSum += [math]::Sqrt($i)}
+    $cpuWatch.Stop()
+    $cpuSeconds=[math]::Max($cpuWatch.Elapsed.TotalSeconds,0.000001)
+    $cpuOps=[math]::Round($cpuIterations/$cpuSeconds,0)
+
+    $bufferSize=4MB
+    $passes=8
+    $source=New-Object 'byte[]' $bufferSize
+    $destination=New-Object 'byte[]' $bufferSize
+    $source[0]=37
+    $source[$bufferSize-1]=91
+    $memoryWatch=[Diagnostics.Stopwatch]::StartNew()
+    for($pass=0;$pass -lt $passes;$pass++){[Array]::Copy($source,$destination,$bufferSize)}
+    $memoryWatch.Stop()
+    $memorySeconds=[math]::Max($memoryWatch.Elapsed.TotalSeconds,0.000001)
+    $memoryMB=[math]::Round(($bufferSize*$passes/1MB)/$memorySeconds,1)
+    $result=[pscustomobject]@{
+      Collected=(Get-Date).ToString('o')
+      CpuIterations=$cpuIterations
+      CpuElapsedMs=[math]::Round($cpuWatch.Elapsed.TotalMilliseconds,2)
+      CpuOpsPerSecond=$cpuOps
+      CpuChecksum=[math]::Round($cpuSum,2)
+      MemoryBufferMB=4
+      MemoryCopyPasses=$passes
+      MemoryElapsedMs=[math]::Round($memoryWatch.Elapsed.TotalMilliseconds,2)
+      MemoryMBPerSecond=$memoryMB
+      Scope='Short synthetic PowerShell CPU and memory-copy tests; not a game benchmark, GPU benchmark, or hardware stress test.'
+    }
+    $script:lastBenchmark=$result
+    $history=Join-Path $Root 'benchmark-history.jsonl'
+    ($result|ConvertTo-Json -Compress -Depth 4)|Add-Content -LiteralPath $history -Encoding UTF8
+    $comparison=CompareBenchmark $result
+    if($script:benchmarkOutput){
+      $script:benchmarkOutput.Text=(@(
+        'SYNTHETIC PERFORMANCE CHECK'
+        "Collected: $($result.Collected)"
+        "CPU: $($result.CpuOpsPerSecond) iterations/sec ($($result.CpuElapsedMs) ms)"
+        "Memory copy: $($result.MemoryMBPerSecond) MB/sec ($($result.MemoryElapsedMs) ms)"
+        ''
+        $comparison
+        ''
+        $result.Scope
+      ) -join [Environment]::NewLine)
+    }
+    Log "Benchmark completed: CPU=$cpuOps ops/sec; memory=$memoryMB MB/sec."
+  }catch{
+    Log "Benchmark failed: $($_.Exception.Message)"
+    if($script:benchmarkOutput){$script:benchmarkOutput.Text="Benchmark failed: $($_.Exception.Message)"}
+  }
+}
+function SaveBenchmarkBaseline {
+  if(-not $script:lastBenchmark){
+    [Windows.Forms.MessageBox]::Show('Run a benchmark before saving a baseline.','Benchmark')|Out-Null
+    return
+  }
+  $answer=[Windows.Forms.MessageBox]::Show('Save the latest benchmark as this computer''s comparison baseline? Run later tests under similar power and background-load conditions.','Save baseline',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+  $path=Join-Path $Root 'benchmark-baseline.json'
+  $script:lastBenchmark|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $path -Encoding UTF8
+  Log "Saved benchmark baseline: $path"
+  if($script:benchmarkOutput){$script:benchmarkOutput.AppendText([Environment]::NewLine+'Baseline saved.')}
+}
+
 function SetDwordReversible([string]$path,[string]$name,[int]$value) {
   $old=$null; $kind=$null; $existed=Test-Path -LiteralPath $path
   if($existed){
@@ -581,6 +661,9 @@ $gn=New-Object Windows.Forms.Label;$gn.Text='Uses AboveNormal priority only; no 
 $diagnostics=Tab 'Diagnose'
 $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
+$bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
+$baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
+$script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
