@@ -490,6 +490,7 @@ function RestoreSelectedBackup {
     Log "Restored $($data.Path) [$($data.Name)] from $([IO.Path]::GetFileName($selected.Path))."
     [Windows.Forms.MessageBox]::Show('Selected setting restored. A sign-out or restart may be needed.','Restore complete')|Out-Null
     RefreshBackupList
+    if($script:aiToggles){SyncAIToggles;[void](GetAIControlReport)}
   }catch{
     Log "Restore failed: $($_.Exception.Message)"
     [Windows.Forms.MessageBox]::Show("Restore failed:" + [Environment]::NewLine + $_.Exception.Message,'Restore error',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Error)|Out-Null
@@ -982,6 +983,7 @@ function ApplyAIToggle([string]$feature,[bool]$enabled) {
   SetDwordReversible $item.Path $item.Name $value
   SyncAIToggles
   [void](GetAIControlReport)
+  if($script:backupList){RefreshBackupList}
   return $true
 }
 
