@@ -802,6 +802,80 @@ function ShowGamePerformanceHistory {
   $refresh.PerformClick()
   [void]$dialog.ShowDialog($f)
 }
+function ShowGameOptimizationAdvisor {
+  $dialog=New-Object Windows.Forms.Form
+  $dialog.Text='Game optimization advisor'
+  $dialog.Size=New-Object Drawing.Size(780,540)
+  $dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45)
+  $dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $intro=New-Object Windows.Forms.Label
+  $intro.Text='Evidence-based suggestions from your recorded sessions and Intel UHD 620 profile. Nothing is changed automatically.'
+  $intro.Location='15,12';$intro.Size='735,40';$dialog.Controls.Add($intro)
+  $report=New-Object Windows.Forms.TextBox
+  $report.Location='15,60';$report.Size='735,385';$report.Multiline=$true
+  $report.ReadOnly=$true;$report.ScrollBars='Vertical'
+  $report.Font=New-Object Drawing.Font('Consolas',9)
+  $report.Anchor='Top,Bottom,Left,Right';$dialog.Controls.Add($report)
+  $close=New-Object Windows.Forms.Button
+  $close.Text='Close';$close.Location='615,455';$close.Size='135,35';$dialog.Controls.Add($close)
+  $sessions=@(GetGamePerformanceSessions)
+  if($sessions.Count -eq 0){
+    $nl=[Environment]::NewLine
+    $report.Text=('No performance sessions are recorded yet.'+$nl+$nl+'Start a game, open Gaming > Performance Monitor, and record a session first.'+$nl+$nl+'UHD 620 starting point:'+$nl+'- Try 1280x720 and Low preset for demanding games.'+$nl+'- Lower shadows, ambient occlusion, reflections, and antialiasing first.'+$nl+'- Try a 30 FPS cap if frame pacing is uneven.'+$nl+'- Keep textures at Low or Medium depending on stability.')
+  }else{
+    $latest=$sessions[$sessions.Count-1]
+    $cpu=@($latest.Samples|ForEach-Object{[double]$_.CpuPercent})
+    $ram=@($latest.Samples|ForEach-Object{[double]$_.WorkingSetMB})
+    $avgCpu=[Math]::Round(($cpu|Measure-Object -Average).Average,1)
+    $peakCpu=[Math]::Round(($cpu|Measure-Object -Maximum).Maximum,1)
+    $avgRam=[Math]::Round(($ram|Measure-Object -Average).Average,1)
+    $peakRam=[Math]::Round(($ram|Measure-Object -Maximum).Maximum,1)
+    $previous=$null
+    for($n=$sessions.Count-2;$n -ge 0;$n--){if($sessions[$n].ProcessName -eq $latest.ProcessName){$previous=$sessions[$n];break}}
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add(('GAME: {0}' -f $latest.ProcessName))
+    $lines.Add(('LATEST SESSION: {0} | {1} samples' -f $latest.Start.ToLocalTime().ToString('yyyy-MM-dd HH:mm'),$latest.Samples.Count))
+    $lines.Add(('CPU average / peak: {0}% / {1}%' -f $avgCpu,$peakCpu))
+    $lines.Add(('Working-set RAM average / peak: {0} / {1} MB' -f $avgRam,$peakRam))
+    $lines.Add('')
+    $lines.Add('RECOMMENDED STARTING SETTINGS FOR INTEL UHD 620')
+    $lines.Add('- Resolution: start at 1280x720 for demanding 3D games.')
+    $lines.Add('- Preset: Low; raise individual settings only after a stable test.')
+    $lines.Add('- Lower shadows, ambient occlusion, reflections, and antialiasing first.')
+    $lines.Add('- Try a 30 FPS cap when frame pacing is uneven; use 60 only if stable.')
+    $lines.Add('- Textures: Low or Medium depending on visual glitches and memory pressure.')
+    $lines.Add('')
+    $lines.Add('SESSION-BASED OBSERVATIONS')
+    if($latest.Samples.Count -lt 5){$lines.Add('- This session has fewer than five samples; collect a longer run before comparing.')}
+    if($previous){
+      $oldCpu=@($previous.Samples|ForEach-Object{[double]$_.CpuPercent})
+      $oldRam=@($previous.Samples|ForEach-Object{[double]$_.WorkingSetMB})
+      $oldAvgCpu=[Math]::Round(($oldCpu|Measure-Object -Average).Average,1)
+      $oldAvgRam=[Math]::Round(($oldRam|Measure-Object -Average).Average,1)
+      $cpuDiff=[Math]::Round($avgCpu-$oldAvgCpu,1)
+      $ramDiff=[Math]::Round($avgRam-$oldAvgRam,1)
+      $lines.Add(('Compared with previous recorded {0} session:' -f $latest.ProcessName))
+      $lines.Add(('  Average process CPU: {0}% vs {1}% ({2:+0.0;-0.0;0.0} percentage points)' -f $avgCpu,$oldAvgCpu,$cpuDiff))
+      $lines.Add(('  Average working set: {0} MB vs {1} MB ({2:+0.0;-0.0;0.0} MB)' -f $avgRam,$oldAvgRam,$ramDiff))
+      if($cpuDiff -ge 5){$lines.Add('- Process CPU rose noticeably. If gameplay felt worse too, test an in-game FPS cap and reduce CPU-heavy view distance, crowd, or simulation settings where available.')}
+      elseif($cpuDiff -le -5){$lines.Add('- Process CPU was lower. Keep the same scene and frame cap in future tests to make comparisons more meaningful.')}
+      else{$lines.Add('- Process CPU was broadly similar to the previous session.')}
+      if($ramDiff -ge 150){$lines.Add('- Process working-set RAM increased. If the game stutters or system memory is tight, try one-step-lower textures and close unused browser tabs.')}
+      elseif($ramDiff -le -150){$lines.Add('- Process working-set RAM was lower than the previous session.')}
+      else{$lines.Add('- Process working-set RAM was broadly similar to the previous session.')}
+    }else{$lines.Add('- No earlier session for this game was found. Record another session under similar gameplay conditions to compare.')}
+    $lines.Add('')
+    $lines.Add('IMPORTANT LIMITS')
+    $lines.Add('- Process CPU percentage is normalized across logical processors; it is not total system CPU usage.')
+    $lines.Add('- Working set is memory currently resident for this process group, not total system memory pressure.')
+    $lines.Add('- GPU utilization, temperatures, FPS, frame times, and the exact game scene are not measured.')
+    $lines.Add('- These observations do not prove a bottleneck or that a setting caused a change.')
+    $report.Text=$lines -join [Environment]::NewLine
+  }
+  $close.Add_Click({$dialog.Close()})
+  [void]$dialog.ShowDialog($f)
+}
 function ShowGameGraphicsGuide {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
   if($name -notmatch '^[A-Za-z0-9_.-]+$'){
@@ -1058,6 +1132,7 @@ $gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGam
 $gDetect=Btn $gaming 'Detect running apps' 625 220 200;$gDetect.Add_Click({ShowDetectedGamesDialog})
 $gMonitor=Btn $gaming 'Performance monitor' 690 380 170;$gMonitor.Add_Click({ShowGamePerformanceMonitor})
 $gHistory=Btn $gaming 'Performance history' 690 420 170;$gHistory.Add_Click({ShowGamePerformanceHistory})
+$gAdvisor=Btn $gaming 'Optimization advisor' 690 460 170;$gAdvisor.Add_Click({ShowGameOptimizationAdvisor})
 $gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,265';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
 $script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,145';$script:gameProfileList.Anchor='Top,Left,Right';$gaming.Controls.Add($script:gameProfileList)
 $script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
