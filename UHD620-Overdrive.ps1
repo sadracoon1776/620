@@ -183,6 +183,7 @@ function EnableSelectedStartup {
     $answer=[Windows.Forms.MessageBox]::Show("Re-enable '$($data.Name)' at sign-in?",'Enable startup item',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
     if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
     if(-not (Test-Path -LiteralPath $data.Path)){New-Item -Path $data.Path -Force|Out-Null}
+    elseif((Get-Item -LiteralPath $data.Path).GetValueNames() -contains [string]$data.Name){throw 'A startup entry with this name already exists. It was left unchanged to avoid overwriting it.'}
     $kind=[string]$data.Kind
     if($kind -notin @('String','ExpandString')){throw "Unsupported startup value type: $kind"}
     New-ItemProperty -LiteralPath $data.Path -Name ([string]$data.Name) -PropertyType $kind -Value ([string]$data.Value) -Force|Out-Null
