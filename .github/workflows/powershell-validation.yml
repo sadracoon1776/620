@@ -76,6 +76,8 @@ jobs:
             'function LoadFoxholeOptimizationProfile',
             'function GetFramePacingSummary',
             'function ShowFramePacingAnalyzer',
+            'function GetFramePacingHistory',
+            'function ShowFramePacingComparison',
             'function GetDeviceDriverReport',
             'function RefreshDeviceDriverReport',
             'function OpenDeviceManager',
