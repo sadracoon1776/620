@@ -553,6 +553,14 @@ function GetRunningGameProcesses {
 }
 function RefreshGameProcessStatus {
   if(-not $script:gameProcessStatus){return}
+  foreach($key in @($script:gamePriorityRecovery.Keys)){
+    $stillRunning=Get-Process -Id ([int]$key) -ErrorAction SilentlyContinue
+    if(-not $stillRunning){
+      $record=$script:gamePriorityRecovery[[int]$key]
+      Log "Game process $($record.ProcessName) PID $key exited; Windows discarded its temporary priority setting."
+      $script:gamePriorityRecovery.Remove([int]$key)
+    }
+  }
   $processes=@(GetRunningGameProcesses)
   if($processes.Count -eq 0){$script:gameProcessStatus.Text='No matching game process currently detected.'}
   else{$script:gameProcessStatus.Text=($processes|ForEach-Object {"$($_.ProcessName) (PID $($_.Id)) — $($_.PriorityClass)"}) -join [Environment]::NewLine}
@@ -770,6 +778,6 @@ $baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveB
 $script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-${'$'}f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};RestoreGamePriorities})
+$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
