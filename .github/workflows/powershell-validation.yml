@@ -1,3 +1,4 @@
+# Re-run validation after application source cleanup.
 name: PowerShell validation
 
 on:
