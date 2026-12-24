@@ -18,23 +18,58 @@ function Log([string]$s) {
   if ($script:logBox) { $script:logBox.AppendText($line + [Environment]::NewLine) }
 }
 function Inventory {
-  $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-  $gpu = Get-CimInstance Win32_VideoController | Where-Object Name -Match 'Intel|UHD' | Select-Object -First 1
-  $os = Get-CimInstance Win32_OperatingSystem
+  $collected=(Get-Date).ToString('o')
+  $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+  $cpu=Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+  $gpu=Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object {$_.Name -match 'Intel|UHD'} | Select-Object -First 1
+  $logicalDisks=@()
+  try{
+    $logicalDisks=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | ForEach-Object {
+      [pscustomobject]@{Drive=$_.DeviceID;Volume=$_.VolumeName;FileSystem=$_.FileSystem;SizeGB=if($_.Size){[math]::Round($_.Size/1GB,1)}else{$null};FreeGB=if($_.FreeSpace){[math]::Round($_.FreeSpace/1GB,1)}else{0};FreePercent=if($_.Size -gt 0){[math]::Round(100*$_.FreeSpace/$_.Size,1)}else{$null}}
+    })
+  }catch{Log "Logical disk inventory unavailable: $($_.Exception.Message)"}
+  $physicalDisks=@()
+  try{
+    if(Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue){
+      $physicalDisks=@(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
+        [pscustomobject]@{FriendlyName=$_.FriendlyName;MediaType=[string]$_.MediaType;BusType=[string]$_.BusType;HealthStatus=[string]$_.HealthStatus;OperationalStatus=(@($_.OperationalStatus) -join ', ');SizeGB=if($_.Size){[math]::Round($_.Size/1GB,1)}else{$null}}
+      })
+    }
+  }catch{Log "Physical disk health inventory unavailable: $($_.Exception.Message)"}
+  $batteries=@()
+  try{
+    $batteries=@(Get-CimInstance Win32_Battery -ErrorAction Stop | ForEach-Object {
+      [pscustomobject]@{Name=$_.Name;Status=[string]$_.Status;EstimatedChargePercent=$_.EstimatedChargeRemaining;BatteryStatus=$_.BatteryStatus;EstimatedRunTimeMinutes=$_.EstimatedRunTime}
+    })
+  }catch{Log "Battery inventory unavailable: $($_.Exception.Message)"}
+  $memoryTotalGB=[math]::Round($os.TotalVisibleMemorySize/1MB,2)
+  $memoryFreeGB=[math]::Round($os.FreePhysicalMemory/1MB,2)
+  $memoryUsedGB=[math]::Round($memoryTotalGB-$memoryFreeGB,2)
+  $memoryUsedPercent=if($memoryTotalGB -gt 0){[math]::Round(100*$memoryUsedGB/$memoryTotalGB,1)}else{$null}
+  $uptime=New-TimeSpan -Start $os.LastBootUpTime -End (Get-Date)
+  $activePowerPlan='Unavailable'
+  try{$activePowerPlan=(powercfg /getactivescheme 2>$null) -join ' '}catch{}
   [pscustomobject]@{
-    Computer=$env:COMPUTERNAME; Windows=$os.Caption; Version=$os.Version; Build=$os.BuildNumber
-    CPU=$cpu.Name; Cores=$cpu.NumberOfCores; Threads=$cpu.NumberOfLogicalProcessors
-    RAM_GB=[math]::Round($os.TotalVisibleMemorySize/1MB,1)
-    GPU=if($gpu){$gpu.Name}else{'Not detected'}
-    Driver=if($gpu){$gpu.DriverVersion}else{'Not detected'}
-    PowerPlan=(powercfg /getactivescheme 2>$null) -join ' '
-    Collected=(Get-Date).ToString('o')
+    Computer=$env:COMPUTERNAME
+    Collected=$collected
+    Windows=[pscustomobject]@{Edition=$os.Caption;Version=$os.Version;Build=$os.BuildNumber;LastBoot=$os.LastBootUpTime;UptimeHours=[math]::Round($uptime.TotalHours,1)}
+    Processor=[pscustomobject]@{Name=if($cpu){$cpu.Name}else{'Not detected'};Cores=if($cpu){$cpu.NumberOfCores}else{$null};Threads=if($cpu){$cpu.NumberOfLogicalProcessors}else{$null};CurrentClockMHz=if($cpu){$cpu.CurrentClockSpeed}else{$null};MaxClockMHz=if($cpu){$cpu.MaxClockSpeed}else{$null};LoadPercent=if($cpu){$cpu.LoadPercentage}else{$null}}
+    Memory=[pscustomobject]@{TotalGB=$memoryTotalGB;UsedGB=$memoryUsedGB;AvailableGB=$memoryFreeGB;UsedPercent=$memoryUsedPercent}
+    Graphics=[pscustomobject]@{Name=if($gpu){$gpu.Name}else{'Not detected'};DriverVersion=if($gpu){$gpu.DriverVersion}else{'Not detected'};DriverDate=if($gpu){$gpu.DriverDate}else{$null};Status=if($gpu){$gpu.Status}else{'Not detected'};AdapterRAMBytes=if($gpu){$gpu.AdapterRAM}else{$null};VideoProcessor=if($gpu){$gpu.VideoProcessor}else{$null};Note='Adapter RAM is the value reported by Windows; it is not a measurement of shared system memory or a safe VRAM limit.'}
+    Storage=[pscustomobject]@{LogicalVolumes=$logicalDisks;PhysicalDisks=$physicalDisks;PhysicalHealthNote=if($physicalDisks.Count -eq 0){'Physical disk health data is unavailable through the current Windows storage provider.'}else{'Health values are provider-reported and do not replace a manufacturer diagnostic or backup.'}}
+    Battery=[pscustomobject]@{Devices=$batteries;Note=if($batteries.Count -eq 0){'No battery telemetry was returned; this is normal on desktops or some systems/providers.'}else{'Windows-reported battery estimates; design capacity and full-charge capacity are not available from this basic query.'}}
+    PowerPlan=$activePowerPlan
   }
 }
 function Diagnose {
-  $script:report = Inventory
-  $script:diag.Text = $script:report | Format-List | Out-String
-  Log 'Read-only hardware inventory completed.'
+  try{
+    $script:report = Inventory
+    $script:diag.Text = $script:report | ConvertTo-Json -Depth 7
+    Log 'Read-only hardware, memory, storage, battery and graphics inventory completed.'
+  }catch{
+    $script:diag.Text = "Diagnostic collection failed: $($_.Exception.Message)"
+    Log "Diagnostic collection failed: $($_.Exception.Message)"
+  }
 }
 function ExportReport {
   $p = Join-Path $Root ("diagnostics-{0}.json" -f (Get-Date -Format yyyyMMdd-HHmmss))
