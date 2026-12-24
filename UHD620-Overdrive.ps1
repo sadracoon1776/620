@@ -170,6 +170,40 @@ function OpenDiskCleanup {
   }
 }
 
+function GetDeviceDriverReport {
+  $signedDrivers=@{}
+  try{foreach($driver in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)){if($driver.DeviceID){$signedDrivers[$driver.DeviceID.ToUpperInvariant()]=$driver}}}
+  catch{Log "Signed driver inventory unavailable: $($_.Exception.Message)"}
+  $devices=@()
+  try{
+    foreach($device in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)){
+      $driver=$null
+      if($device.PNPDeviceID){$key=$device.PNPDeviceID.ToUpperInvariant();if($signedDrivers.ContainsKey($key)){$driver=$signedDrivers[$key]}}
+      $errorCode=$device.ConfigManagerErrorCode
+      $status=if($null -eq $errorCode){'Not reported'}elseif([int]$errorCode -eq 0){'OK'}else{"Problem code $errorCode"}
+      $driverDate='Not reported'
+      if($driver -and $driver.DriverDate){try{$driverDate=([Management.ManagementDateTimeConverter]::ToDateTime([string]$driver.DriverDate)).ToString('yyyy-MM-dd')}catch{$driverDate=[string]$driver.DriverDate}}
+      $devices+=,[pscustomobject]@{Name=$device.Name;Class=$device.PNPClass;Manufacturer=$device.Manufacturer;Status=$status;ProblemCode=$errorCode;DriverProvider=if($driver){$driver.DriverProviderName}else{'Not reported'};DriverVersion=if($driver){$driver.DriverVersion}else{'Not reported'};DriverDate=$driverDate;DriverINF=if($driver){$driver.InfName}else{'Not reported'};DriverSigned=if($driver){$driver.IsSigned}else{$null};DeviceInstanceId=$device.PNPDeviceID}
+    }
+  }catch{Log "Plug-and-play device inventory failed: $($_.Exception.Message)"}
+  $problemDevices=@($devices|Where-Object {$null -ne $_.ProblemCode -and [int]$_.ProblemCode -ne 0})
+  $unsigned=@($devices|Where-Object {$null -ne $_.DriverSigned -and -not [bool]$_.DriverSigned})
+  [pscustomobject]@{
+    Collected=(Get-Date).ToString('o');DeviceCount=$devices.Count;ProblemDeviceCount=$problemDevices.Count;DevicesWithReportedUnsignedDriver=$unsigned.Count
+    ProblemDevices=$problemDevices;Devices=$devices
+    Guidance=@('A missing driver date or provider does not prove that a driver is outdated.','Compare driver versions with the exact PC or component manufacturer support page and the exact Windows version.','Prefer the computer manufacturer driver package for laptops; OEM packages may include platform-specific power, audio, touchpad and hotkey support.','Use Windows Update optional driver updates only after reviewing the device name, provider and version.','Create a restore point and keep the current installer or recovery option before manually replacing a driver.','Do not use third-party driver-updater utilities, force an incompatible INF, or uninstall a working driver just because its date looks old.')
+    Limitations='This is a Windows Plug-and-Play inventory, not a complete driver-age or compatibility verdict. Problem codes and signature data depend on Windows providers. No drivers are downloaded, installed, removed, or modified.'
+  }
+}
+function RefreshDeviceDriverReport {
+  try{$report=GetDeviceDriverReport;$script:deviceOutput.Text=$report|ConvertTo-Json -Depth 6;$script:deviceStatus.Text=('Scanned {0} devices; {1} reported problem codes; {2} reported unsigned drivers. {3}' -f $report.DeviceCount,$report.ProblemDeviceCount,$report.DevicesWithReportedUnsignedDriver,$report.Collected);Log 'Read-only Plug-and-Play and signed-driver inventory refreshed.'}
+  catch{$script:deviceOutput.Text="Device scan failed: $($_.Exception.Message)";$script:deviceStatus.Text='Scan failed';Log "Device scan failed: $($_.Exception.Message)"}
+}
+function OpenDeviceManager {
+  try{Start-Process -FilePath 'devmgmt.msc' -ErrorAction Stop|Out-Null;Log 'Opened Windows Device Manager.'}
+  catch{Log "Could not open Device Manager: $($_.Exception.Message)";[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Device Manager')|Out-Null}
+}
+
 function GetGraphicsCompatibility {
   $adapter=Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|Where-Object {$_.Name -match 'Intel|UHD'}|Select-Object -First 1
   if(-not $adapter){return [pscustomobject]@{Detected=$false;Summary='No Intel/UHD graphics adapter was identified by Windows.';Recommendations=@('Refresh the driver inventory after checking Device Manager.','Do not install a driver package unless it matches the exact computer model and Windows version.');Driver=$null}}
@@ -1455,29 +1489,7 @@ $maintenanceSafety=New-Object Windows.Forms.Label
 $maintenanceSafety.Text='Each command asks for confirmation and requests elevation in a separate Command Prompt. These buttons do not run SFC /scannow, DISM /RestoreHealth, driver cleanup, registry cleaning, or automatic deletion. Read the output; close the command window when finished.'
 $maintenanceSafety.Location='20,285';$maintenanceSafety.Size='810,85';$maintenanceTab.Controls.Add($maintenanceSafety)
 
-$maintenanceTab=Tab 'Maintenance'
-$maintenanceIntro=New-Object Windows.Forms.Label
-$maintenanceIntro.Text='Shortcuts to built-in Windows maintenance tools. Checks open in separate windows; nothing runs automatically at startup.'
-$maintenanceIntro.Location='20,12';$maintenanceIntro.Size='820,42';$maintenanceTab.Controls.Add($maintenanceIntro)
-$storageSettings=Btn $maintenanceTab 'Windows Storage settings' 20 70 230
-$storageSettings.Add_Click({OpenMaintenancePage 'ms-settings:storagesense' 'Storage settings'})
-$windowsUpdate=Btn $maintenanceTab 'Windows Update settings' 270 70 230
-$windowsUpdate.Add_Click({OpenMaintenancePage 'ms-settings:windowsupdate' 'Windows Update'})
-$diskCleanup=Btn $maintenanceTab 'Open Disk Cleanup' 520 70 200
-$diskCleanup.Add_Click({OpenDiskCleanup})
-$maintenanceNote=New-Object Windows.Forms.Label
-$maintenanceNote.Text='Integrity checks (read-only): SFC VerifyOnly checks protected system files without repairing them. DISM CheckHealth checks whether component-store corruption has already been flagged. DISM ScanHealth performs a deeper scan and can take time.'
-$maintenanceNote.Location='20,135';$maintenanceNote.Size='810,65';$maintenanceTab.Controls.Add($maintenanceNote)
-$sfcVerify=Btn $maintenanceTab 'Run SFC verify-only' 20 220 220
-$sfcVerify.Add_Click({StartMaintenanceCheck 'SFC Verify'})
-$dismCheck=Btn $maintenanceTab 'DISM CheckHealth' 260 220 220
-$dismCheck.Add_Click({StartMaintenanceCheck 'DISM Check'})
-$dismScan=Btn $maintenanceTab 'DISM ScanHealth' 500 220 220
-$dismScan.Add_Click({StartMaintenanceCheck 'DISM Scan'})
-$maintenanceSafety=New-Object Windows.Forms.Label
-$maintenanceSafety.Text='Each command asks for confirmation and requests elevation in a separate Command Prompt. These buttons do not run SFC /scannow, DISM /RestoreHealth, driver cleanup, registry cleaning, or automatic deletion. Read the output; close the command window when finished.'
-$maintenanceSafety.Location='20,285';$maintenanceSafety.Size='810,85';$maintenanceTab.Controls.Add($maintenanceSafety)
-
+$processTab=Tab 'Processes'
 $processIntro=New-Object Windows.Forms.Label;$processIntro.Text='Inspect running processes, RAM use, CPU time, publisher and executable path. This tab is read-only; close applications normally. System and service processes are protected.';$processIntro.Location='20,15';$processIntro.Size='820,45';$processTab.Controls.Add($processIntro)
 $processAnalyze=Btn $processTab 'Open process analyzer' 20 75 230;$processAnalyze.Add_Click({ShowProcessResourceAnalyzer})
 $processNote=New-Object Windows.Forms.Label;$processNote.Text='RAM is a point-in-time working-set estimate. CPU seconds are cumulative since process start, not a live CPU percentage or proof of a bottleneck.';$processNote.Location='20,125';$processNote.Size='820,42';$processTab.Controls.Add($processNote)
@@ -1547,28 +1559,31 @@ $gpuRefresh=Btn $gpuTab 'Refresh graphics report' 20 20 220;$gpuRefresh.Add_Clic
 $gpuHint=New-Object Windows.Forms.Label;$gpuHint.Text='Read-only adapter and driver checks plus conservative game-setting guidance. No driver, registry, clock, voltage or VRAM changes are made.';$gpuHint.Location='20,70';$gpuHint.Size='830,45';$gpuTab.Controls.Add($gpuHint)
 $script:gpuOutput=New-Object Windows.Forms.TextBox;$script:gpuOutput.Multiline=$true;$script:gpuOutput.ReadOnly=$true;$script:gpuOutput.ScrollBars='Vertical';$script:gpuOutput.Font=New-Object Drawing.Font('Consolas',9);$script:gpuOutput.Location='20,125';$script:gpuOutput.Size='820,440';$script:gpuOutput.Anchor='Top,Bottom,Left,Right';$gpuTab.Controls.Add($script:gpuOutput)
 RefreshGraphicsCompatibility
+$deviceTab=Tab 'Driver & Device'
+$deviceIntro=New-Object Windows.Forms.Label
+$deviceIntro.Text='Read-only Plug-and-Play inventory: inspect device status, driver provider/version/date, INF and signature when Windows reports them. No driver changes are made.'
+$deviceIntro.Location='20,12';$deviceIntro.Size='820,42';$deviceTab.Controls.Add($deviceIntro)
+$deviceScan=Btn $deviceTab 'Scan devices and drivers' 20 60 230
+$deviceScan.Add_Click({RefreshDeviceDriverReport})
+$deviceManager=Btn $deviceTab 'Open Device Manager' 270 60 210
+$deviceManager.Add_Click({OpenDeviceManager})
+$deviceUpdate=Btn $deviceTab 'Windows Update' 500 60 190
+$deviceUpdate.Add_Click({OpenMaintenancePage 'ms-settings:windowsupdate' 'Windows Update'})
+$script:deviceStatus=New-Object Windows.Forms.Label
+$script:deviceStatus.Text='Not scanned yet'
+$script:deviceStatus.Location='20,108';$script:deviceStatus.Size='820,42';$deviceTab.Controls.Add($script:deviceStatus)
+$script:deviceOutput=New-Object Windows.Forms.TextBox
+$script:deviceOutput.Multiline=$true;$script:deviceOutput.ReadOnly=$true;$script:deviceOutput.ScrollBars='Vertical'
+$script:deviceOutput.Font=New-Object Drawing.Font('Consolas',9)
+$script:deviceOutput.Location='20,155';$script:deviceOutput.Size='820,390'
+$script:deviceOutput.Anchor='Top,Bottom,Left,Right';$deviceTab.Controls.Add($script:deviceOutput)
+RefreshDeviceDriverReport
 $diagnostics=Tab 'Diagnose'
 $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
 $baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
 $script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
-$liveTab=Tab 'Live Monitor'
-$liveRefresh=Btn $liveTab 'Refresh now' 20 20 180
-$liveRefresh.Add_Click({UpdateLiveSystemMonitor})
-$liveHint=New-Object Windows.Forms.Label
-$liveHint.Text='Read-only live system snapshot. CPU and memory refresh every 2.5 seconds; other values depend on Windows hardware providers. GPU utilization and temperatures are deliberately not fabricated.'
-$liveHint.Location='20,65';$liveHint.Size='830,42';$liveTab.Controls.Add($liveHint)
-$script:liveMonitorOutput=New-Object Windows.Forms.TextBox
-$script:liveMonitorOutput.Multiline=$true;$script:liveMonitorOutput.ReadOnly=$true
-$script:liveMonitorOutput.ScrollBars='Vertical';$script:liveMonitorOutput.Font=New-Object Drawing.Font('Consolas',10)
-$script:liveMonitorOutput.Location='20,115';$script:liveMonitorOutput.Size='820,445'
-$script:liveMonitorOutput.Anchor='Top,Bottom,Left,Right';$liveTab.Controls.Add($script:liveMonitorOutput)
-UpdateLiveSystemMonitor
-$script:liveMonitorTimer=New-Object Windows.Forms.Timer
-$script:liveMonitorTimer.Interval=2500
-$script:liveMonitorTimer.Add_Tick({UpdateLiveSystemMonitor})
-$script:liveMonitorTimer.Start()
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
 $f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};RestoreGamePriorities})
