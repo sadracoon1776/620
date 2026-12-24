@@ -30,13 +30,15 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Privacy & AI tab lists saved registry snapshots.
 - A user can select and restore one snapshot at a time; restore is confirmed and restricted to the current user's `HKCU:\Software` tree.
 - Restore preserves the original registry value type and removes values that did not exist before the optimization.
-- A read-only Privacy & AI scan reports the Windows build, selected per-user privacy values, Copilot and Widgets package presence, and a cautious NPU name hint.
-- The scan distinguishes package presence from feature activity and does not disable, remove, or change anything.
+- The Privacy & AI tab includes reversible checkboxes for the per-user advertising ID, tailored-experiences preference, selected consumer suggestions, Widgets taskbar icon visibility, and a per-user Copilot policy override where supported.
+- Each checkbox change asks for confirmation, saves a registry snapshot first, and refreshes the backup list.
+- A read-only scan reports the Windows build, selected per-user privacy values, Copilot and Widgets package presence, and a cautious NPU name hint.
+- Windows build and NPU status are information, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets. The Copilot policy may be ignored on some editions/builds and does not uninstall the app. Recall is not conclusively assessed and is not changed.
 - Backups and logs are stored under `%LOCALAPPDATA%\UHD620Overdrive`.
 
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
-- The current optimization changes only three optional per-user Windows settings.
+- The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
 - GPU telemetry, temperature monitoring, benchmark comparisons, startup-app controls, and actual Windows-version-aware policy controls are not implemented yet.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
