@@ -136,3 +136,9 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Select exactly two captures to see the descriptive differences in average FPS, approximate 1% low and P99 frame time. A selected capture's original CSV can be opened in the default application.
 - Compare like-for-like scenes and conditions: same game area, resolution, graphics settings, capture duration, power plan and PresentMon version. Foxhole battles can vary substantially with player count, server activity and background load.
 - The comparison does not attribute a change to a graphics setting and does not measure GPU utilization or temperature. Keep original CSV files if you want to re-analyze a capture later.
+
+
+### Frame capture labels
+- Each PresentMon run can include an optional user-entered label such as `720p Low — frontline`, `720p Low — quiet area`, or `720p Low — busy battle`.
+- Labels are stored with the local frame-pacing summary and shown in the history list and A/B comparison, making test conditions easier to identify later.
+- Labels are manual notes only. The app does not automatically detect the game's resolution, graphics preset, map area, player count, or battle intensity; enter accurate notes and keep other test conditions consistent.
