@@ -22,6 +22,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 3. Diagnose — collect CPU, RAM, GPU/driver, power-plan, storage, and available thermal data.
 4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
+6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -37,11 +38,13 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Windows build and NPU status are information, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets. The Copilot policy may be ignored on some editions/builds and does not uninstall the app. Recall is not conclusively assessed and is not changed.
 - The Startup tab inventories current-user and machine-wide Run entries plus Startup-folder items. It only changes current-user `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` values; machine-wide and folder entries are view-only.
 - Disabled per-user startup entries are saved as JSON recovery records under `%LOCALAPPDATA%\UHD620Overdrive\DisabledStartup` and can be re-enabled from the app.
+- The Scheduled Tasks tab lists scheduled tasks and protects tasks under Microsoft paths or with Microsoft authors. It only disables non-Microsoft third-party/custom tasks after confirmation, saving the prior enabled state first.
+- Task recovery records are stored under `%LOCALAPPDATA%\UHD620Overdrive\TaskRecovery`; restoring re-enables the existing task and never recreates or edits its definition.
 - Backups and logs are stored under `%LOCALAPPDATA%\UHD620Overdrive`.
 
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
-- GPU telemetry, temperature monitoring, benchmark comparisons, Windows service controls, scheduled-task controls, and actual Windows-version-aware policy controls are not implemented yet.
+- GPU telemetry, temperature monitoring, benchmark comparisons, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Scheduled task management is deliberately limited to non-Microsoft tasks.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
