@@ -252,6 +252,7 @@ function RestoreSelectedTask {
   try{
     $data=Get-Content -LiteralPath $selected.Path -Raw|ConvertFrom-Json
     if([bool]$data.WasEnabled -ne $true){throw 'This recovery record does not authorize enabling the task.'}
+    if(([string]$data.TaskPath -like '\Microsoft\*') -or ([string]$data.Author -match 'Microsoft')){throw 'Microsoft-authored or Microsoft-path tasks are protected and cannot be restored through this manager.'}
     $message="Restore the task to its previous enabled state?" + [Environment]::NewLine + [Environment]::NewLine + [string]$data.TaskPath + [string]$data.TaskName
     $answer=[Windows.Forms.MessageBox]::Show($message,'Restore scheduled task',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
     if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
