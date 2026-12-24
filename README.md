@@ -52,6 +52,11 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - High-performance plans can increase heat, fan noise, and battery use; this is especially relevant on a thin laptop.
 - If the original plan is removed outside this tool, restore cannot recreate it.
 
+## Automated validation
+- GitHub Actions runs on Windows and parses `UHD620-Overdrive.ps1` for PowerShell syntax errors on relevant pushes and pull requests.
+- The workflow also checks for key recovery functions and guards against selected destructive service, task, and process commands.
+- This is source-level validation only. It does not launch the Windows Forms app, benchmark the UHD 620, or replace testing on the target laptop.
+
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
