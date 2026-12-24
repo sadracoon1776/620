@@ -50,6 +50,63 @@ function SetDwordReversible([string]$path,[string]$name,[int]$value) {
   New-ItemProperty -LiteralPath $path -Name $name -PropertyType DWord -Value $value -Force | Out-Null
   Log "Changed $path [$name]=$value; backup=$backup"
 }
+
+function RefreshBackupList {
+  if(-not $script:backupList){return}
+  $script:backupList.Items.Clear()
+  $files=Get-ChildItem -LiteralPath $Backup -Filter 'reg-*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+  foreach($file in $files){
+    try{
+      $data=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+      $label="{0}  |  {1}  |  {2}" -f $file.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'),$data.Name,$data.Path
+      $script:backupList.Items.Add([pscustomobject]@{Label=$label;Path=$file.FullName}) | Out-Null
+    }catch{Log "Skipped unreadable backup $($file.Name): $($_.Exception.Message)"}
+  }
+  $script:backupList.DisplayMember='Label'
+}
+function RestoreSelectedBackup {
+  $selected=$script:backupList.SelectedItem
+  if(-not $selected){[Windows.Forms.MessageBox]::Show('Select a backup entry first.','Restore backup')|Out-Null;return}
+  try{
+    $data=Get-Content -LiteralPath $selected.Path -Raw | ConvertFrom-Json
+    if([string]$data.Path -notmatch '^HKCU:\\Software\\'){
+      throw 'This backup is outside the approved per-user Software registry area. Restore was blocked.'
+    }
+    $description="Restore [$($data.Name)] in $($data.Path)?"
+    if($data.ValueExisted){$description += [Environment]::NewLine + "Previous value: $($data.Value) ($($data.Kind))"}
+    else{$description += [Environment]::NewLine + 'The value did not exist before optimization and will be removed.'}
+    $answer=[Windows.Forms.MessageBox]::Show($description + [Environment]::NewLine + [Environment]::NewLine + 'This restores only the selected entry.','Confirm restore',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    if([bool]$data.ValueExisted){
+      if(-not (Test-Path -LiteralPath $data.Path)){New-Item -Path $data.Path -Force | Out-Null}
+      $kind=[string]$data.Kind
+      if($kind -notin @('String','ExpandString','Binary','DWord','MultiString','QWord')){
+        throw "Unsupported saved registry type: $kind"
+      }
+      if(Test-Path -LiteralPath $data.Path){
+        Remove-ItemProperty -LiteralPath $data.Path -Name $data.Name -ErrorAction SilentlyContinue
+      }
+      New-ItemProperty -LiteralPath $data.Path -Name $data.Name -PropertyType $kind -Value $data.Value -Force | Out-Null
+    }else{
+      if(Test-Path -LiteralPath $data.Path){
+        Remove-ItemProperty -LiteralPath $data.Path -Name $data.Name -ErrorAction SilentlyContinue
+        if(-not [bool]$data.KeyExisted){
+          $key=Get-Item -LiteralPath $data.Path
+          if($key.GetValueNames().Count -eq 0 -and $key.GetSubKeyNames().Count -eq 0){
+            Remove-Item -LiteralPath $data.Path -Force
+          }
+        }
+      }
+    }
+    Log "Restored $($data.Path) [$($data.Name)] from $([IO.Path]::GetFileName($selected.Path))."
+    [Windows.Forms.MessageBox]::Show('Selected setting restored. A sign-out or restart may be needed.','Restore complete')|Out-Null
+    RefreshBackupList
+  }catch{
+    Log "Restore failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show("Restore failed:" + [Environment]::NewLine + $_.Exception.Message,'Restore error',[Windows.Forms.MessageBoxButtons]::OK,[Windows.Forms.MessageBoxIcon]::Error)|Out-Null
+  }
+}
+
 function Optimize {
   $items=@(
     @{Title='Disable per-user advertising ID';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0},
@@ -62,6 +119,7 @@ function Optimize {
   if($answer -ne [Windows.Forms.DialogResult]::Yes){Log 'Optimization cancelled.';return}
   foreach($i in $items){SetDwordReversible $i.Path $i.Name $i.Value}
   Log 'Initial safe optimization completed; sign-out or restart may be required.'
+  RefreshBackupList
   [Windows.Forms.MessageBox]::Show('Selected settings applied. Backups and logs are in ' + $Root,'UHD 620 Overdrive') | Out-Null
 }
 function GamePriority {
@@ -85,6 +143,9 @@ $full=Btn $home 'FULL OPTIMIZATION' 215 65 220
 $export=Btn $home 'Export report' 450 65
 $script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
 $privacy=Tab 'Privacy & AI'
+$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,230';$script:backupList.Size='800,190';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
+$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
+$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
 $pt=New-Object Windows.Forms.Label;$pt.Text='Current controls cover advertising ID, tailored experiences, and consumer suggestions. Additional telemetry and AI controls will be offered only after Windows-build detection. Essential security and update components remain protected.';$pt.Location='20,20';$pt.Size='800,90';$privacy.Controls.Add($pt)
 $pb=Btn $privacy 'Apply privacy settings' 20 125 220;$pb.Add_Click({Optimize})
 $gaming=Tab 'Gaming'
@@ -97,5 +158,5 @@ $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';Diagnose
+Log 'Started. No system settings changed on launch.';RefreshBackupList;Diagnose
 [void]$f.ShowDialog()
