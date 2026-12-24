@@ -1,0 +1,101 @@
+# UHD 620 Overdrive - initial PowerShell Windows Forms MVP
+$ErrorActionPreference = 'Stop'
+$Root = Join-Path $env:LOCALAPPDATA 'UHD620Overdrive'
+$Backup = Join-Path $Root 'Backups'
+$Log = Join-Path $Root 'changes.log'
+New-Item -ItemType Directory -Force -Path $Backup | Out-Null
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[Windows.Forms.Application]::EnableVisualStyles()
+
+function Log([string]$s) {
+  $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $s"
+  Add-Content -LiteralPath $Log -Value $line
+  if ($script:logBox) { $script:logBox.AppendText($line + [Environment]::NewLine) }
+}
+function Inventory {
+  $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+  $gpu = Get-CimInstance Win32_VideoController | Where-Object Name -Match 'Intel|UHD' | Select-Object -First 1
+  $os = Get-CimInstance Win32_OperatingSystem
+  [pscustomobject]@{
+    Computer=$env:COMPUTERNAME; Windows=$os.Caption; Version=$os.Version; Build=$os.BuildNumber
+    CPU=$cpu.Name; Cores=$cpu.NumberOfCores; Threads=$cpu.NumberOfLogicalProcessors
+    RAM_GB=[math]::Round($os.TotalVisibleMemorySize/1MB,1)
+    GPU=if($gpu){$gpu.Name}else{'Not detected'}
+    Driver=if($gpu){$gpu.DriverVersion}else{'Not detected'}
+    PowerPlan=(powercfg /getactivescheme 2>$null) -join ' '
+    Collected=(Get-Date).ToString('o')
+  }
+}
+function Diagnose {
+  $script:report = Inventory
+  $script:diag.Text = $script:report | Format-List | Out-String
+  Log 'Read-only hardware inventory completed.'
+}
+function ExportReport {
+  $p = Join-Path $Root ("diagnostics-{0}.json" -f (Get-Date -Format yyyyMMdd-HHmmss))
+  (Inventory | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $p -Encoding UTF8
+  Log "Exported diagnostic report: $p"
+  [Windows.Forms.MessageBox]::Show("Saved to $p",'UHD 620 Overdrive') | Out-Null
+}
+function SetDwordReversible([string]$path,[string]$name,[int]$value) {
+  $old=$null; $kind=$null; $existed=Test-Path -LiteralPath $path
+  if($existed){
+    try{$k=Get-Item -LiteralPath $path;if($k.GetValueNames() -contains $name){$old=$k.GetValue($name,$null,'DoNotExpandEnvironmentNames');$kind=$k.GetValueKind($name).ToString()}}catch{}
+  }
+  $backup=Join-Path $Backup ("reg-{0}.json" -f [guid]::NewGuid().ToString())
+  [pscustomobject]@{Path=$path;Name=$name;KeyExisted=$existed;ValueExisted=($null -ne $kind);Value=$old;Kind=$kind} |
+    ConvertTo-Json | Set-Content -LiteralPath $backup -Encoding UTF8
+  if(-not $existed){New-Item -Path $path -Force | Out-Null}
+  New-ItemProperty -LiteralPath $path -Name $name -PropertyType DWord -Value $value -Force | Out-Null
+  Log "Changed $path [$name]=$value; backup=$backup"
+}
+function Optimize {
+  $items=@(
+    @{Title='Disable per-user advertising ID';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0},
+    @{Title='Disable tailored experiences';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy';Name='TailoredExperiencesWithDiagnosticDataEnabled';Value=0},
+    @{Title='Reduce consumer content suggestions';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SubscribedContent-338389Enabled';Value=0}
+  )
+  $summary=($items | ForEach-Object {$_.Title}) -join [Environment]::NewLine
+  $msg="The following reversible per-user settings will be changed:" + [Environment]::NewLine + $summary + [Environment]::NewLine + [Environment]::NewLine + 'This first release preserves Defender, Firewall, Windows Update, and essential services. Continue?'
+  $answer=[Windows.Forms.MessageBox]::Show($msg,'Review full optimization',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){Log 'Optimization cancelled.';return}
+  foreach($i in $items){SetDwordReversible $i.Path $i.Name $i.Value}
+  Log 'Initial safe optimization completed; sign-out or restart may be required.'
+  [Windows.Forms.MessageBox]::Show('Selected settings applied. Backups and logs are in ' + $Root,'UHD 620 Overdrive') | Out-Null
+}
+function GamePriority {
+  $n=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
+  if(!$n){return}
+  $ps=Get-Process -Name $n -ErrorAction SilentlyContinue
+  if(!$ps){[Windows.Forms.MessageBox]::Show('Process not found. Start the game first.');return}
+  foreach($p in $ps){try{$old=$p.PriorityClass;$p.PriorityClass='AboveNormal';Log "Game priority $($p.ProcessName) PID $($p.Id): $old to AboveNormal"}catch{Log "Priority change failed: $($_.Exception.Message)"}}
+}
+$f=New-Object Windows.Forms.Form
+$f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
+$f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
+$h=New-Object Windows.Forms.Label;$h.Text='UHD 620 OVERDRIVE  |  PERFORMANCE • PRIVACY • CONTROL';$h.Font=New-Object Drawing.Font('Segoe UI',15);$h.ForeColor=[Drawing.Color]::DeepSkyBlue;$h.Location='20,15';$h.Size='850,35';$f.Controls.Add($h)
+$t=New-Object Windows.Forms.TabControl;$t.Location='20,60';$t.Size='880,510';$t.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($t)
+function Tab($name){$p=New-Object Windows.Forms.TabPage;$p.Text=$name;$p.BackColor=[Drawing.Color]::FromArgb(29,35,45);$p.ForeColor=[Drawing.Color]::Gainsboro;$t.TabPages.Add($p)|Out-Null;return $p}
+function Btn($p,$label,$x,$y,$w=180){$b=New-Object Windows.Forms.Button;$b.Text=$label;$b.Location=New-Object Drawing.Point($x,$y);$b.Size=New-Object Drawing.Size($w,38);$b.BackColor=[Drawing.Color]::FromArgb(45,91,130);$b.ForeColor='White';$p.Controls.Add($b);return $b}
+$home=Tab 'Dashboard'
+$intro=New-Object Windows.Forms.Label;$intro.Text='Scan first. Review changes before applying the full optimization.';$intro.Location='20,18';$intro.Size='800,30';$home.Controls.Add($intro)
+$scan=Btn $home 'Scan hardware' 20 65
+$full=Btn $home 'FULL OPTIMIZATION' 215 65 220
+$export=Btn $home 'Export report' 450 65
+$script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
+$privacy=Tab 'Privacy & AI'
+$pt=New-Object Windows.Forms.Label;$pt.Text='Current controls cover advertising ID, tailored experiences, and consumer suggestions. Additional telemetry and AI controls will be offered only after Windows-build detection. Essential security and update components remain protected.';$pt.Location='20,20';$pt.Size='800,90';$privacy.Controls.Add($pt)
+$pb=Btn $privacy 'Apply privacy settings' 20 125 220;$pb.Add_Click({Optimize})
+$gaming=Tab 'Gaming'
+$gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
+$script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
+$gb=Btn $gaming 'Apply temporary game priority' 20 100 240;$gb.Add_Click({GamePriority})
+$gn=New-Object Windows.Forms.Label;$gn.Text='Uses AboveNormal priority only; no realtime priority, process termination, or permanent service changes.';$gn.Location='20,155';$gn.Size='780,40';$gaming.Controls.Add($gn)
+$diagnostics=Tab 'Diagnose'
+$db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
+$eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
+$script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
+$scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
+Log 'Started. No system settings changed on launch.';Diagnose
+[void]$f.ShowDialog()
