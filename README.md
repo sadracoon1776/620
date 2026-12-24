@@ -30,10 +30,13 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Privacy & AI tab lists saved registry snapshots.
 - A user can select and restore one snapshot at a time; restore is confirmed and restricted to the current user's `HKCU:\Software` tree.
 - Restore preserves the original registry value type and removes values that did not exist before the optimization.
+- A read-only Privacy & AI scan reports the Windows build, selected per-user privacy values, Copilot and Widgets package presence, and a cautious NPU name hint.
+- The scan distinguishes package presence from feature activity and does not disable, remove, or change anything.
 - Backups and logs are stored under `%LOCALAPPDATA%\UHD620Overdrive`.
 
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The current optimization changes only three optional per-user Windows settings.
-- GPU telemetry, temperature monitoring, benchmark comparisons, startup-app controls, and broader Windows-version-aware privacy/AI controls are not implemented yet.
+- GPU telemetry, temperature monitoring, benchmark comparisons, startup-app controls, and actual Windows-version-aware policy controls are not implemented yet.
+- Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
