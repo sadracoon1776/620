@@ -29,8 +29,10 @@ jobs:
             [ref]$parseErrors
           ) | Out-Null
           if ($parseErrors.Count -gt 0) {
-            $parseErrors | Format-List | Out-String | Write-Error
-            exit 1
+            foreach ($parseError in $parseErrors) {
+              Write-Host ("Line {0}, column {1}: {2}" -f $parseError.Extent.StartLineNumber, $parseError.Extent.StartColumnNumber, $parseError.Message)
+            }
+            throw 'PowerShell parser reported syntax errors.'
           }
           Write-Host 'PowerShell syntax parse passed.'
 
