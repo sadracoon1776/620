@@ -24,6 +24,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
 6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
 7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan.
+8. Live Monitor — read-only CPU load, memory use, battery estimates, fixed-volume free space, and active power plan snapshots refreshed every 2.5 seconds.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -65,6 +66,11 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Optimization Advisor uses the latest recorded session and, when available, the previous session for the same process to provide conservative UHD 620 in-game settings suggestions and compare CPU/RAM averages. It never changes settings. Its observations are not proof of a bottleneck or causation; GPU load, FPS, frame times, and temperatures are not measured.
 - Profiles do not launch games, change game files, kill processes, or modify services.
 
+### Live system monitor
+- The Live Monitor tab refreshes a read-only snapshot every 2.5 seconds: Windows-reported processor load, total/used/available physical memory, battery estimates where available, fixed-volume free space, and the active Windows power plan.
+- CPU load and battery/runtime values depend on Windows provider reporting and may be unavailable. This is a lightweight polling view, not a high-resolution performance recorder.
+- GPU utilization and CPU/GPU temperatures are explicitly not queried. No sensor readings are inferred from unrelated values.
+
 ### Synthetic benchmark
 - The Diagnose tab includes a short CPU arithmetic test and a small memory-copy throughput test.
 - Results are saved locally to `benchmark-history.jsonl`; the user can explicitly save a comparison baseline to `benchmark-baseline.json`.
@@ -79,7 +85,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
-- GPU live utilization/temperature, CPU temperature, benchmark comparisons, battery design-capacity wear analysis, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Physical-disk health and battery readings depend on what the Windows hardware provider exposes. Scheduled task management is deliberately limited to non-Microsoft tasks.
+- GPU live utilization/temperature and CPU temperature are not queried; the Live Monitor labels these unavailable rather than inventing readings. Battery design-capacity wear analysis, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Physical-disk health and battery readings depend on what the Windows hardware provider exposes. Scheduled task management is deliberately limited to non-Microsoft tasks.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
 
