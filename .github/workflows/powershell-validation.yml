@@ -65,6 +65,9 @@ jobs:
             'function ShowGameOptimizationAdvisor',
             'function GetStartupImpactAnalysis',
             'function ShowStartupImpactAnalyzer',
+            'function GetProcessResourceSnapshot',
+            'function GetProcessSafetyClass',
+            'function ShowProcessResourceAnalyzer',
             'function GetLiveSystemSnapshot',
             'function UpdateLiveSystemMonitor'
           )
