@@ -2,6 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:LOCALAPPDATA 'UHD620Overdrive'
 $Backup = Join-Path $Root 'Backups'
+$script:DisabledStartup = Join-Path $Root 'DisabledStartup'
+New-Item -ItemType Directory -Force -Path $script:DisabledStartup | Out-Null
 $Log = Join-Path $Root 'changes.log'
 New-Item -ItemType Directory -Force -Path $Backup | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
@@ -110,6 +112,88 @@ function RestoreSelectedBackup {
   }
 }
 
+
+function GetStartupEntries {
+  $items=New-Object System.Collections.Generic.List[object]
+  $userRun='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  $machineRun='HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
+  foreach($path in @($userRun,$machineRun)){
+    if(Test-Path -LiteralPath $path){
+      $key=Get-Item -LiteralPath $path
+      foreach($name in $key.GetValueNames()){
+        try{
+          $kind=$key.GetValueKind($name).ToString()
+          $value=$key.GetValue($name,$null,'DoNotExpandEnvironmentNames')
+          $scope=if($path -eq $userRun){'Current user - manageable'}else{'All users - view only'}
+          $items.Add([pscustomobject]@{Name=$name;Command=[string]$value;Path=$path;Kind=$kind;Scope=$scope;CanManage=($path -eq $userRun)})
+        }catch{Log "Could not inspect startup value $name : $($_.Exception.Message)"}
+      }
+    }
+  }
+  foreach($folder in @([Environment]::GetFolderPath('Startup'),[Environment]::GetFolderPath('CommonStartup'))){
+    if(Test-Path -LiteralPath $folder){
+      foreach($file in (Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue)){
+        $scope=if($folder -eq [Environment]::GetFolderPath('Startup')){'Current user startup folder - view only'}else{'All users startup folder - view only'}
+        $items.Add([pscustomobject]@{Name=$file.Name;Command=$file.FullName;Path=$folder;Kind='File';Scope=$scope;CanManage=$false})
+      }
+    }
+  }
+  return $items
+}
+function RefreshStartupList {
+  if(-not $script:startupList){return}
+  $script:startupList.Items.Clear()
+  $script:startupEntries=@(GetStartupEntries)
+  foreach($entry in $script:startupEntries){
+    $label="[{0}] {1} — {2}" -f $entry.Scope,$entry.Name,$entry.Command
+    [void]$script:startupList.Items.Add($label)
+  }
+  $script:disabledStartupList.Items.Clear()
+  $files=Get-ChildItem -LiteralPath $script:DisabledStartup -Filter '*.json' -File -ErrorAction SilentlyContinue
+  foreach($file in $files){
+    try{$data=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json;[void]$script:disabledStartupList.Items.Add([pscustomobject]@{Label=$data.Name;Path=$file.FullName})}catch{}
+  }
+  $script:disabledStartupList.DisplayMember='Label'
+}
+function DisableSelectedStartup {
+  $index=$script:startupList.SelectedIndex
+  if($index -lt 0 -or $index -ge $script:startupEntries.Count){return}
+  $entry=$script:startupEntries[$index]
+  if(-not $entry.CanManage){[Windows.Forms.MessageBox]::Show('This entry is machine-wide or in a startup folder. It is listed for visibility but is not changed by this tool.','View only')|Out-Null;return}
+  $message="Disable this per-user startup entry?" + [Environment]::NewLine + [Environment]::NewLine + $entry.Name + [Environment]::NewLine + $entry.Command + [Environment]::NewLine + [Environment]::NewLine + 'A restorable backup will be saved first.'
+  $answer=[Windows.Forms.MessageBox]::Show($message,'Disable startup item',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+  try{
+    $file=Join-Path $script:DisabledStartup ("startup-{0}.json" -f [guid]::NewGuid().ToString())
+    [pscustomobject]@{Name=$entry.Name;Path=$entry.Path;Value=$entry.Command;Kind=$entry.Kind;DisabledAt=(Get-Date).ToString('o')} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8
+    Remove-ItemProperty -LiteralPath $entry.Path -Name $entry.Name -ErrorAction Stop
+    Log "Disabled per-user startup entry '$($entry.Name)'; recovery=$file"
+    RefreshStartupList
+  }catch{
+    Log "Startup disable failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Startup change failed')|Out-Null
+  }
+}
+function EnableSelectedStartup {
+  $selected=$script:disabledStartupList.SelectedItem
+  if(-not $selected){return}
+  try{
+    $data=Get-Content -LiteralPath $selected.Path -Raw | ConvertFrom-Json
+    if([string]$data.Path -ne 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'){throw 'The saved entry is not an approved per-user startup setting.'}
+    $answer=[Windows.Forms.MessageBox]::Show("Re-enable '$($data.Name)' at sign-in?",'Enable startup item',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    if(-not (Test-Path -LiteralPath $data.Path)){New-Item -Path $data.Path -Force|Out-Null}
+    $kind=[string]$data.Kind
+    if($kind -notin @('String','ExpandString')){throw "Unsupported startup value type: $kind"}
+    New-ItemProperty -LiteralPath $data.Path -Name ([string]$data.Name) -PropertyType $kind -Value ([string]$data.Value) -Force|Out-Null
+    Remove-Item -LiteralPath $selected.Path -Force
+    Log "Re-enabled per-user startup entry '$($data.Name)'."
+    RefreshStartupList
+  }catch{
+    Log "Startup restore failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Startup restore failed')|Out-Null
+  }
+}
 
 function GetRegistrySettingStatus([string]$path,[string]$name) {
   try {
@@ -279,6 +363,14 @@ $script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Locatio
 $script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
 $rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
 $rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
+$startup=Tab 'Startup'
+$stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
+$stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
+$script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
+$stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
+$script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
+$stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
+$stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
 $gaming=Tab 'Gaming'
 $gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
 $script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
@@ -289,5 +381,5 @@ $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
+Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
