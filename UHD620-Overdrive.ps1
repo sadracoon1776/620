@@ -689,11 +689,14 @@ function ShowGamePerformanceMonitor {
     try{$sample|ConvertTo-Json -Compress|Add-Content -LiteralPath $st.Path -Encoding UTF8}catch{Log ('Game monitor save failed: '+$_.Exception.Message)}
     $st.LastUtc=$now;$script:performanceOutput.AppendText(('{0} CPU {1}% RAM {2} MB processes {3}' -f $now.ToLocalTime().ToString('HH:mm:ss'),$pct,$mb,$count)+[Environment]::NewLine)
     $script:performanceStatus.Text=('Monitoring '+$st.Name+' — '+$st.Samples.Count+' samples; CPU normalized across '+$cores+' logical processors.')
-    if($count -eq 0){$script:performanceTimer.Stop();$script:performanceStart.Enabled=$true;$script:performanceStop.Enabled=$false;$script:performanceStatus.Text='Game process exited; samples were saved.'}
+    if($count -eq 0){$script:performanceTimer.Stop();$script:performanceStart.Enabled=$false;$script:performanceStop.Enabled=$true;$script:performanceStatus.Text='Game process exited. Press Stop and save to view the session summary.'}
   })
   $start.Add_Click({
+    $initial=@(Get-Process -Name $script:performanceName -ErrorAction SilentlyContinue)
+    if($initial.Count -eq 0){[Windows.Forms.MessageBox]::Show('The selected game is not running. Start it first, then try again.','Performance monitor')|Out-Null;return}
     $path=Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\game-performance.jsonl';$dir=Split-Path -Parent $path;if(-not(Test-Path -LiteralPath $dir)){New-Item -ItemType Directory -Path $dir -Force|Out-Null}
-    $script:performanceState=[pscustomobject]@{Name=$script:performanceName;Path=$path;Prev=@{};LastUtc=[DateTime]::UtcNow;Samples=(New-Object 'System.Collections.Generic.List[object]')}
+    $previous=@{};foreach($p in $initial){try{$previous[[string]$p.Id]=$p.TotalProcessorTime.TotalSeconds}catch{}}
+    $script:performanceState=[pscustomobject]@{Name=$script:performanceName;Path=$path;Prev=$previous;LastUtc=[DateTime]::UtcNow;Samples=(New-Object 'System.Collections.Generic.List[object]')}
     $script:performanceTimer.Start();$script:performanceStart.Enabled=$false;$script:performanceStop.Enabled=$true;$script:performanceStatus.Text=('Recording to '+$path);$script:performanceOutput.AppendText(('Started '+(Get-Date).ToString('s'))+[Environment]::NewLine);Log ('Started game monitor for '+$script:performanceName)
   })
   $stop.Add_Click({
@@ -701,7 +704,7 @@ function ShowGamePerformanceMonitor {
     if($st -and $st.Samples.Count -gt 0){$cp=@($st.Samples|ForEach-Object{$_.CpuPercent});$mm=@($st.Samples|ForEach-Object{$_.WorkingSetMB});$summary=('Session: {0} samples; CPU avg/peak {1}%/{2}%; RAM avg/peak {3}/{4} MB.' -f $st.Samples.Count,[Math]::Round(($cp|Measure-Object -Average).Average,1),[Math]::Round(($cp|Measure-Object -Maximum).Maximum,1),[Math]::Round(($mm|Measure-Object -Average).Average,1),[Math]::Round(($mm|Measure-Object -Maximum).Maximum,1));$script:performanceOutput.AppendText($summary+[Environment]::NewLine);Log $summary}else{$script:performanceOutput.AppendText('No samples captured.'+[Environment]::NewLine)}
     $script:performanceStart.Enabled=$true;$script:performanceStop.Enabled=$false;$script:performanceStatus.Text='Monitoring stopped. Captured samples remain in the local JSONL log.'
   })
-  $close.Add_Click({$script:performanceTimer.Stop();$script:performanceTimer.Dispose();$script:performanceState=$null;$script:performanceDialog.Close()})
+  $close.Add_Click({$script:performanceTimer.Stop();$script:performanceState=$null;$script:performanceDialog.Close()})
   $dialog.Add_FormClosing({if($script:performanceTimer){$script:performanceTimer.Stop();$script:performanceTimer.Dispose()};$script:performanceState=$null})
   [void]$dialog.ShowDialog($f)
 }
