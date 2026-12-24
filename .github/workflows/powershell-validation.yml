@@ -64,6 +64,9 @@ jobs:
             'function ShowGamePerformanceHistory',
             'function ShowGameOptimizationAdvisor',
             'function GetLiveSystemSnapshot',
+            'function UpdateLiveMonitor',
+            'function SetLiveMonitorRunning',
+            'function GetLiveSystemSnapshot',
             'function UpdateLiveSystemMonitor'
           )
           foreach ($item in $required) {
