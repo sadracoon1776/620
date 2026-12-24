@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:LOCALAPPDATA 'UHD620Overdrive'
 $Backup = Join-Path $Root 'Backups'
 $script:DisabledStartup = Join-Path $Root 'DisabledStartup'
-New-Item -ItemType Directory -Force -Path $script:DisabledStartup | Out-Null
+$script:TaskRecovery = Join-Path $Root 'TaskRecovery'
+New-Item -ItemType Directory -Force -Path $script:DisabledStartup,$script:TaskRecovery | Out-Null
 $Log = Join-Path $Root 'changes.log'
 New-Item -ItemType Directory -Force -Path $Backup | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
@@ -196,6 +197,76 @@ function EnableSelectedStartup {
   }
 }
 
+function GetScheduledTaskEntries {
+  $items=New-Object System.Collections.Generic.List[object]
+  try{$tasks=Get-ScheduledTask -ErrorAction Stop}catch{Log "Scheduled Tasks module unavailable: $($_.Exception.Message)";return $items}
+  foreach($task in $tasks){
+    $path=[string]$task.TaskPath
+    $author=[string]$task.Author
+    $isMicrosoft=($path -like '\Microsoft\*') -or ($author -match 'Microsoft')
+    $enabled=[bool]$task.Settings.Enabled
+    $scope=if($isMicrosoft){'Microsoft - view only'}else{'Third-party/custom task'}
+    $items.Add([pscustomobject]@{Name=[string]$task.TaskName;Path=$path;Author=$author;Enabled=$enabled;Scope=$scope;CanManage=(-not $isMicrosoft)})
+  }
+  return $items
+}
+function RefreshTaskList {
+  if(-not $script:taskList){return}
+  $script:taskList.Items.Clear()
+  $script:taskEntries=@(GetScheduledTaskEntries)
+  foreach($entry in $script:taskEntries){
+    $state=if($entry.Enabled){'Enabled'}else{'Disabled'}
+    $label="[{0} | {1}] {2}{3}" -f $entry.Scope,$state,$entry.Path,$entry.Name
+    [void]$script:taskList.Items.Add($label)
+  }
+  $script:taskRecoveryList.Items.Clear()
+  $files=Get-ChildItem -LiteralPath $script:TaskRecovery -Filter '*.json' -File -ErrorAction SilentlyContinue
+  foreach($file in $files){
+    try{$data=Get-Content -LiteralPath $file.FullName -Raw|ConvertFrom-Json;[void]$script:taskRecoveryList.Items.Add([pscustomobject]@{Label=("$($data.TaskPath)$($data.TaskName) (restore prior state)");Path=$file.FullName})}catch{}
+  }
+  $script:taskRecoveryList.DisplayMember='Label'
+}
+function DisableSelectedTask {
+  $index=$script:taskList.SelectedIndex
+  if($index -lt 0 -or $index -ge $script:taskEntries.Count){return}
+  $entry=$script:taskEntries[$index]
+  if(-not $entry.CanManage){[Windows.Forms.MessageBox]::Show('Microsoft-authored or Microsoft-path tasks are view-only.','Protected task')|Out-Null;return}
+  if(-not $entry.Enabled){[Windows.Forms.MessageBox]::Show('This task is already disabled.','No change needed')|Out-Null;return}
+  $message="Disable this third-party/custom scheduled task?" + [Environment]::NewLine + [Environment]::NewLine + $entry.Path + $entry.Name + [Environment]::NewLine + "Author: " + $entry.Author + [Environment]::NewLine + [Environment]::NewLine + 'A recovery record will be saved first. This may stop an application from updating or running maintenance.'
+  $answer=[Windows.Forms.MessageBox]::Show($message,'Disable scheduled task',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+  try{
+    $file=Join-Path $script:TaskRecovery ("task-{0}.json" -f [guid]::NewGuid().ToString())
+    [pscustomobject]@{TaskName=$entry.Name;TaskPath=$entry.Path;Author=$entry.Author;WasEnabled=$entry.Enabled;RecordedAt=(Get-Date).ToString('o')} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8
+    Disable-ScheduledTask -TaskName $entry.Name -TaskPath $entry.Path -ErrorAction Stop|Out-Null
+    Log "Disabled scheduled task $($entry.Path)$($entry.Name); recovery=$file"
+    RefreshTaskList
+  }catch{
+    Log "Scheduled task disable failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Task change failed')|Out-Null
+  }
+}
+function RestoreSelectedTask {
+  $selected=$script:taskRecoveryList.SelectedItem
+  if(-not $selected){return}
+  try{
+    $data=Get-Content -LiteralPath $selected.Path -Raw|ConvertFrom-Json
+    if([bool]$data.WasEnabled -ne $true){throw 'This recovery record does not authorize enabling the task.'}
+    $message="Restore the task to its previous enabled state?" + [Environment]::NewLine + [Environment]::NewLine + [string]$data.TaskPath + [string]$data.TaskName
+    $answer=[Windows.Forms.MessageBox]::Show($message,'Restore scheduled task',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    $task=Get-ScheduledTask -TaskName ([string]$data.TaskName) -TaskPath ([string]$data.TaskPath) -ErrorAction Stop
+    if(-not $task){throw 'The original task no longer exists. It was not recreated.'}
+    Enable-ScheduledTask -TaskName ([string]$data.TaskName) -TaskPath ([string]$data.TaskPath) -ErrorAction Stop|Out-Null
+    Remove-Item -LiteralPath $selected.Path -Force
+    Log "Restored scheduled task $($data.TaskPath)$($data.TaskName) to enabled state."
+    RefreshTaskList
+  }catch{
+    Log "Scheduled task restore failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Task restore failed')|Out-Null
+  }
+}
+
 function GetRegistrySettingStatus([string]$path,[string]$name) {
   try {
     if(-not (Test-Path -LiteralPath $path)){return 'Not configured'}
@@ -372,6 +443,14 @@ $stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({Disa
 $script:disabledStartupList=New-Object Windows.Forms.ListBox;$script:disabledStartupList.Location='20,315';$script:disabledStartupList.Size='820,90';$script:disabledStartupList.Anchor='Top,Bottom,Left,Right';$startup.Controls.Add($script:disabledStartupList)
 $stEnable=Btn $startup 'Re-enable selected' 20 420 190;$stEnable.Add_Click({EnableSelectedStartup})
 $stNote=New-Object Windows.Forms.Label;$stNote.Text='No services are stopped, no tasks are deleted, and Windows security/update components are not touched.';$stNote.Location='230,425';$stNote.Size='600,30';$startup.Controls.Add($stNote)
+$tasksTab=Tab 'Scheduled Tasks'
+$taskIntro=New-Object Windows.Forms.Label;$taskIntro.Text='Review scheduled tasks. Microsoft tasks are protected and view-only; only third-party/custom tasks can be disabled. Disabling may affect updates or app maintenance.';$taskIntro.Location='20,12';$taskIntro.Size='820,42';$tasksTab.Controls.Add($taskIntro)
+$taskRefresh=Btn $tasksTab 'Refresh task list' 20 60 190;$taskRefresh.Add_Click({RefreshTaskList})
+$script:taskList=New-Object Windows.Forms.ListBox;$script:taskList.Location='20,110';$script:taskList.Size='820,125';$script:taskList.Anchor='Top,Left,Right';$tasksTab.Controls.Add($script:taskList)
+$taskDisable=Btn $tasksTab 'Disable selected task' 20 245 210;$taskDisable.Add_Click({DisableSelectedTask})
+$script:taskRecoveryList=New-Object Windows.Forms.ListBox;$script:taskRecoveryList.Location='20,315';$script:taskRecoveryList.Size='820,90';$script:taskRecoveryList.Anchor='Top,Bottom,Left,Right';$tasksTab.Controls.Add($script:taskRecoveryList)
+$taskRestore=Btn $tasksTab 'Restore selected task' 20 420 210;$taskRestore.Add_Click({RestoreSelectedTask})
+$taskNote=New-Object Windows.Forms.Label;$taskNote.Text='Only the enabled/disabled state is changed. Task definitions are not edited or deleted.';$taskNote.Location='250,425';$taskNote.Size='570,30';$tasksTab.Controls.Add($taskNote)
 $gaming=Tab 'Gaming'
 $gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
 $script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
@@ -382,5 +461,5 @@ $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
+Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
