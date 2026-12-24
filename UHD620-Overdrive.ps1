@@ -69,6 +69,67 @@ function Inventory {
     PowerPlan=$activePowerPlan
   }
 }
+function GetStorageHealthReport {
+  $volumes=@()
+  try{
+    foreach($disk in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop)){
+      $size=[double]$disk.Size;$free=[double]$disk.FreeSpace
+      $freePercent=if($size -gt 0){[math]::Round(100*$free/$size,1)}else{$null}
+      $status='Space level looks comfortable'
+      if($size -le 0){$status='Capacity not reported'}
+      elseif($freePercent -lt 10 -or ($free/1GB) -lt 5){$status='Critical: very little free space'}
+      elseif($freePercent -lt 15 -or ($free/1GB) -lt 10){$status='Warning: low free space'}
+      $volumes+=,[pscustomobject]@{Drive=$disk.DeviceID;Label=$disk.VolumeName;FileSystem=$disk.FileSystem;SizeGB=if($size -gt 0){[math]::Round($size/1GB,1)}else{$null};FreeGB=[math]::Round($free/1GB,1);UsedGB=if($size -gt 0){[math]::Round(($size-$free)/1GB,1)}else{$null};FreePercent=$freePercent;Status=$status}
+    }
+  }catch{Log "Storage volume scan failed: $($_.Exception.Message)"}
+  $physical=@()
+  try{
+    if(Get-Command Get-PhysicalDisk -ErrorAction SilentlyContinue){
+      foreach($disk in @(Get-PhysicalDisk -ErrorAction Stop)){
+        $physical+=,[pscustomobject]@{Name=$disk.FriendlyName;MediaType=[string]$disk.MediaType;BusType=[string]$disk.BusType;Health=[string]$disk.HealthStatus;OperationalStatus=(@($disk.OperationalStatus)-join ', ');SizeGB=if($disk.Size){[math]::Round($disk.Size/1GB,1)}else{$null};CanPool=$disk.CanPool}
+      }
+    }
+  }catch{Log "Physical storage health scan unavailable: $($_.Exception.Message)"}
+  $drives=@()
+  try{
+    foreach($disk in @(Get-CimInstance Win32_DiskDrive -ErrorAction Stop)){
+      $drives+=,[pscustomobject]@{Model=$disk.Model;InterfaceType=$disk.InterfaceType;MediaType=$disk.MediaType;Status=$disk.Status;SizeGB=if($disk.Size){[math]::Round([double]$disk.Size/1GB,1)}else{$null};Partitions=$disk.Partitions}
+    }
+  }catch{Log "Disk device details unavailable: $($_.Exception.Message)"}
+  $warnings=@()
+  foreach($volume in $volumes){if($volume.Status -like 'Critical*' -or $volume.Status -like 'Warning*'){$warnings+=('{0}: {1} free ({2}%); {3}' -f $volume.Drive,$volume.FreeGB,$volume.FreePercent,$volume.Status)}}
+  foreach($disk in $physical){if($disk.Health -and $disk.Health -notin @('Healthy','Unknown','Unspecified')){$warnings+=('{0}: provider reports health {1}.' -f $disk.Name,$disk.Health)}}
+  if($physical.Count -eq 0){$warnings+='Physical-disk health provider unavailable; no hardware-health conclusion can be made.'}
+  [pscustomobject]@{
+    Collected=(Get-Date).ToString('o')
+    Volumes=$volumes
+    PhysicalDisks=$physical
+    DiskDevices=$drives
+    Warnings=$warnings
+    CleanupRecommendations=@(
+      'Review Windows Settings > System > Storage > Temporary files before removing anything.',
+      'Use Storage Sense only after reviewing its categories and retention settings.',
+      'Uninstall applications you recognize and no longer use through Windows Settings > Apps.',
+      'Move or back up large personal videos, downloads and project archives before deleting originals.',
+      'Do not delete Windows, Program Files, driver, recovery, or unfamiliar application folders manually.'
+    )
+    Limitations='Health and media-type values depend on Windows storage providers and may be unavailable or generic. This scan does not run SMART self-tests, benchmark drive speed, estimate SSD remaining life, or delete files.'
+  }
+}
+function UpdateStorageHealthReport {
+  try{
+    $report=GetStorageHealthReport
+    $script:storageOutput.Text=$report|ConvertTo-Json -Depth 6
+    $script:storageUpdated.Text=('Last scanned: '+$report.Collected)
+    if($report.Warnings.Count -gt 0){Log ('Storage scan completed with warnings: '+($report.Warnings -join '; '))}
+    else{Log 'Storage and drive-space scan completed.'}
+  }catch{
+    $script:storageOutput.Text="Storage scan failed: $($_.Exception.Message)"
+    $script:storageUpdated.Text='Scan failed'
+    Log "Storage scan failed: $($_.Exception.Message)"
+  }
+}
+
 function GetGraphicsCompatibility {
   $adapter=Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|Where-Object {$_.Name -match 'Intel|UHD'}|Select-Object -First 1
   if(-not $adapter){return [pscustomobject]@{Detected=$false;Summary='No Intel/UHD graphics adapter was identified by Windows.';Recommendations=@('Refresh the driver inventory after checking Device Manager.','Do not install a driver package unless it matches the exact computer model and Windows version.');Driver=$null}}
@@ -1319,6 +1380,18 @@ $script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Locatio
 $script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
 $rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
 $rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
+$storageTab=Tab 'Storage'
+$storageIntro=New-Object Windows.Forms.Label
+$storageIntro.Text='Review fixed-drive capacity, free space, Windows-reported disk type and provider-reported health. No files are deleted.'
+$storageIntro.Location='20,12';$storageIntro.Size='820,42';$storageTab.Controls.Add($storageIntro)
+$storageRefresh=Btn $storageTab 'Scan drives' 20 60 180;$storageRefresh.Add_Click({UpdateStorageHealthReport})
+$script:storageUpdated=New-Object Windows.Forms.Label;$script:storageUpdated.Text='Not scanned yet';$script:storageUpdated.Location='220,68';$script:storageUpdated.Size='600,24';$storageTab.Controls.Add($script:storageUpdated)
+$script:storageOutput=New-Object Windows.Forms.TextBox
+$script:storageOutput.Multiline=$true;$script:storageOutput.ReadOnly=$true;$script:storageOutput.ScrollBars='Vertical'
+$script:storageOutput.Font=New-Object Drawing.Font('Consolas',9)
+$script:storageOutput.Location='20,115';$script:storageOutput.Size='820,430';$script:storageOutput.Anchor='Top,Bottom,Left,Right';$storageTab.Controls.Add($script:storageOutput)
+UpdateStorageHealthReport
+
 $processTab=Tab 'Processes'
 $processIntro=New-Object Windows.Forms.Label;$processIntro.Text='Inspect running processes, RAM use, CPU time, publisher and executable path. This tab is read-only; close applications normally. System and service processes are protected.';$processIntro.Location='20,15';$processIntro.Size='820,45';$processTab.Controls.Add($processIntro)
 $processAnalyze=Btn $processTab 'Open process analyzer' 20 75 230;$processAnalyze.Add_Click({ShowProcessResourceAnalyzer})
