@@ -305,6 +305,57 @@ function GetStartupEntries {
   }
   return $items
 }
+function GetStartupImpactAnalysis {
+  $entries=@(GetStartupEntries)
+  $results=New-Object System.Collections.Generic.List[object]
+  foreach($entry in $entries){
+    $raw=[string]$entry.Command;$expanded=[Environment]::ExpandEnvironmentVariables($raw);$exe=$null
+    if($expanded -match '^\s*"([^"]+\.exe)"'){$exe=$matches[1]}
+    elseif($expanded -match '^\s*(.+?\.exe)(?:\s|$)'){$exe=$matches[1].Trim('"')}
+    elseif($entry.Kind -eq 'File'){$exe=$expanded}
+    $exists=$false;$publisher='Not identified';$product='';$version='';$signature='Not checked';$category='Unknown';$risk='Review manually'
+    if($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)){
+      $exists=$true
+      try{$file=Get-Item -LiteralPath $exe -ErrorAction Stop;$product=[string]$file.VersionInfo.ProductName;$version=[string]$file.VersionInfo.FileVersion;$publisher=[string]$file.VersionInfo.CompanyName
+        $sig=Get-AuthenticodeSignature -FilePath $exe -ErrorAction SilentlyContinue
+        if($sig){$signature=[string]$sig.Status;if($sig.SignerCertificate -and $sig.SignerCertificate.Subject){$publisher=$sig.SignerCertificate.Subject}}
+      }catch{}
+    }elseif($exe){$category='Missing target';$risk='Check stale path before deciding'}
+    $identity=($entry.Name+' '+$raw+' '+$product+' '+$publisher)
+    if($identity -match '(?i)defender|securityhealth|antimalware|windows security'){$category='Windows security';$risk='Keep enabled'}
+    elseif($identity -match '(?i)intel|graphics|igfx|audio|realtek|touchpad|synaptics|hotkey|oem|firmware'){$category='Hardware / driver utility';$risk='Usually keep; verify device dependency'}
+    elseif($identity -match '(?i)onedrive|cloud|sync|backup'){$category='Sync / backup';$risk='Keep if you rely on automatic sync or backup'}
+    elseif($identity -match '(?i)update|updater|scheduler|helper'){$category='Updater / helper';$risk='Review update and maintenance purpose'}
+    elseif($identity -match '(?i)teams|discord|steam|epic|spotify|adobe|zoom|skype|launcher'){$category='User application';$risk='Optional if you do not need it at sign-in'}
+    if(-not $exists -and $exe){$risk='Stale or unavailable target; investigate before changing'}
+    if(-not $exe){$risk='Command format not resolved; review manually'}
+    $results.Add([pscustomobject]@{Name=$entry.Name;Scope=$entry.Scope;Command=$raw;Executable=$exe;TargetExists=$exists;Publisher=$publisher;Product=$product;Version=$version;Signature=$signature;Category=$category;Guidance=$risk;CanManage=$entry.CanManage})
+  }
+  return @($results.ToArray())
+}
+function ShowStartupImpactAnalyzer {
+  $dialog=New-Object Windows.Forms.Form;$dialog.Text='Startup impact analyzer — read-only review'
+  $dialog.Size=New-Object Drawing.Size(900,590);$dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45);$dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $intro=New-Object Windows.Forms.Label
+  $intro.Text='Inspects startup targets, file metadata, publisher/signature where available, and likely purpose. Does not measure boot-time delay or per-app resource impact.'
+  $intro.Location='15,12';$intro.Size='850,42';$dialog.Controls.Add($intro)
+  $list=New-Object Windows.Forms.ListView;$list.Location='15,62';$list.Size='850,410'
+  $list.View='Details';$list.FullRowSelect=$true;$list.GridLines=$true;$list.Anchor='Top,Bottom,Left,Right'
+  foreach($col in @(@('Name',115),@('Scope',125),@('Category',115),@('Publisher',145),@('Target',120),@('Guidance',205))){[void]$list.Columns.Add($col[0],[int]$col[1])}
+  $dialog.Controls.Add($list)
+  $detail=New-Object Windows.Forms.TextBox;$detail.Location='15,480';$detail.Size='850,45';$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Anchor='Bottom,Left,Right';$dialog.Controls.Add($detail)
+  $close=New-Object Windows.Forms.Button;$close.Text='Close';$close.Location='730,530';$close.Size='135,32';$close.Anchor='Bottom,Right';$dialog.Controls.Add($close)
+  foreach($item in @(GetStartupImpactAnalysis)){
+    $target=if($item.TargetExists){'Found'}elseif($item.Executable){'Missing'}else{'Unknown'}
+    $row=New-Object Windows.Forms.ListViewItem([string]$item.Name)
+    [void]$row.SubItems.Add([string]$item.Scope);[void]$row.SubItems.Add([string]$item.Category);[void]$row.SubItems.Add([string]$item.Publisher);[void]$row.SubItems.Add($target);[void]$row.SubItems.Add([string]$item.Guidance)
+    $row.Tag=$item;[void]$list.Items.Add($row)
+  }
+  $list.Add_SelectedIndexChanged({if($list.SelectedItems.Count -gt 0){$v=$list.SelectedItems[0].Tag;$nl=[Environment]::NewLine;$detail.Text=('Command: '+$v.Command+$nl+'Executable: '+$v.Executable+' | Version: '+$v.Version+' | Signature: '+$v.Signature+' | Manageable: '+$v.CanManage)}})
+  $close.Add_Click({$dialog.Close()});[void]$dialog.ShowDialog($f)
+}
+
 function RefreshStartupList {
   if(-not $script:startupList){return}
   $script:startupList.Items.Clear()
@@ -1216,6 +1267,7 @@ $rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSele
 $rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
 $startup=Tab 'Startup'
 $stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
+$stAnalyze=Btn $startup 'Analyze startup impact' 225 60 220;$stAnalyze.Add_Click({ShowStartupImpactAnalyzer})
 $stRefresh=Btn $startup 'Refresh startup list' 20 60 190;$stRefresh.Add_Click({RefreshStartupList})
 $script:startupList=New-Object Windows.Forms.ListBox;$script:startupList.Location='20,110';$script:startupList.Size='820,125';$script:startupList.Anchor='Top,Left,Right';$startup.Controls.Add($script:startupList)
 $stDisable=Btn $startup 'Disable selected' 20 245 190;$stDisable.Add_Click({DisableSelectedStartup})
