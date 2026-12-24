@@ -1163,6 +1163,103 @@ function ShowFramePacingComparison {
   $close.Add_Click({$dialog.Close()})
   [void]$dialog.ShowDialog($f)
 }
+function GetFramePacingHistory {
+  $path=Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\frame-pacing-history.jsonl'
+  $items=New-Object 'System.Collections.Generic.List[object]'
+  if(-not(Test-Path -LiteralPath $path)){return @()}
+  foreach($line in (Get-Content -LiteralPath $path -ErrorAction SilentlyContinue)){
+    if([string]::IsNullOrWhiteSpace($line)){continue}
+    try{$item=$line|ConvertFrom-Json -ErrorAction Stop}catch{continue}
+    if(-not $item.TimestampUtc -or -not $item.ProcessName -or -not $item.CsvPath){continue}
+    $items.Add($item)
+  }
+  return @($items|Sort-Object TimestampUtc -Descending)
+}
+function ShowFramePacingComparison {
+  $dialog=New-Object Windows.Forms.Form
+  $dialog.Text='Frame pacing history and comparison'
+  $dialog.Size=New-Object Drawing.Size(900,570)
+  $dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45)
+  $dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $intro=New-Object Windows.Forms.Label
+  $intro.Text='Select exactly two captures to compare. For useful results, repeat the same scene, resolution, graphics settings, power plan and capture duration.'
+  $intro.Location='15,12';$intro.Size='850,42';$dialog.Controls.Add($intro)
+  $list=New-Object Windows.Forms.ListBox
+  $list.SelectionMode='MultiExtended'
+  $list.Location='15,60';$list.Size='850,190'
+  $list.Font=New-Object Drawing.Font('Consolas',9)
+  $list.Anchor='Top,Left,Right'
+  $dialog.Controls.Add($list)
+  $output=New-Object Windows.Forms.TextBox
+  $output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical'
+  $output.Font=New-Object Drawing.Font('Consolas',9)
+  $output.Location='15,265';$output.Size='850,205'
+  $output.Anchor='Top,Bottom,Left,Right'
+  $dialog.Controls.Add($output)
+  $status=New-Object Windows.Forms.Label
+  $status.Text='Loading saved captures...';$status.Location='15,480';$status.Size='850,25';$status.Anchor='Bottom,Left,Right';$dialog.Controls.Add($status)
+  $compare=New-Object Windows.Forms.Button
+  $compare.Text='Compare selected two';$compare.Location='15,510';$compare.Size='190,32';$compare.Anchor='Bottom,Left';$dialog.Controls.Add($compare)
+  $open=New-Object Windows.Forms.Button
+  $open.Text='Open selected CSV';$open.Location='220,510';$open.Size='170,32';$open.Anchor='Bottom,Left';$dialog.Controls.Add($open)
+  $refresh=New-Object Windows.Forms.Button
+  $refresh.Text='Refresh history';$refresh.Location='405,510';$refresh.Size='145,32';$refresh.Anchor='Bottom,Left';$dialog.Controls.Add($refresh)
+  $close=New-Object Windows.Forms.Button
+  $close.Text='Close';$close.Location='745,510';$close.Size='120,32';$close.Anchor='Bottom,Right';$dialog.Controls.Add($close)
+  $script:frameHistoryItems=@()
+  $refreshHistory={
+    $script:frameHistoryItems=@(GetFramePacingHistory)
+    $list.Items.Clear()
+    foreach($item in $script:frameHistoryItems){
+      try{$stamp=([DateTime]::Parse([string]$item.TimestampUtc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss')}catch{$stamp=[string]$item.TimestampUtc}
+      $entry='{0} | {1} | {2:N1} FPS | 1% low {3:N1} | P99 {4:N2} ms | {5} frames' -f $stamp,$item.ProcessName,[double]$item.AverageFpsFromFrameTime,[double]$item.Approx1PercentLowFps,[double]$item.P99FrameTimeMs,[int]$item.Frames
+      [void]$list.Items.Add($entry)
+    }
+    $status.Text=('Loaded {0} saved capture(s). Select two entries to compare.' -f $script:frameHistoryItems.Count)
+    if($script:frameHistoryItems.Count -eq 0){$output.Text='No valid frame-pacing summaries found yet. Run a PresentMon capture from the Gaming tab first.'}
+  }.GetNewClosure()
+  $refresh.Add_Click($refreshHistory)
+  $compare.Add_Click({
+    $indices=@($list.SelectedIndices)
+    if($indices.Count -ne 2){[Windows.Forms.MessageBox]::Show('Select exactly two captures.','Frame pacing comparison')|Out-Null;return}
+    $a=$script:frameHistoryItems[$indices[0]]
+    $b=$script:frameHistoryItems[$indices[1]]
+    $fpsDelta=[math]::Round(([double]$b.AverageFpsFromFrameTime-[double]$a.AverageFpsFromFrameTime),1)
+    $lowDelta=[math]::Round(([double]$b.Approx1PercentLowFps-[double]$a.Approx1PercentLowFps),1)
+    $p99Delta=[math]::Round(([double]$b.P99FrameTimeMs-[double]$a.P99FrameTimeMs),2)
+    $lines=@(
+      'CAPTURE A (first selected)'
+      ('Game: {0} | Time: {1}' -f $a.ProcessName,$a.TimestampUtc)
+      ('Frames: {0} | Average FPS: {1:N1} | Approx. 1% low: {2:N1} FPS | P99: {3:N2} ms' -f $a.Frames,$a.AverageFpsFromFrameTime,$a.Approx1PercentLowFps,$a.P99FrameTimeMs)
+      ('CSV: {0}' -f $a.CsvPath)
+      ''
+      'CAPTURE B (second selected)'
+      ('Game: {0} | Time: {1}' -f $b.ProcessName,$b.TimestampUtc)
+      ('Frames: {0} | Average FPS: {1:N1} | Approx. 1% low: {2:N1} FPS | P99: {3:N2} ms' -f $b.Frames,$b.AverageFpsFromFrameTime,$b.Approx1PercentLowFps,$b.P99FrameTimeMs)
+      ('CSV: {0}' -f $b.CsvPath)
+      ''
+      'B MINUS A'
+      ('Average FPS: {0:+0.0;-0.0;0.0}' -f $fpsDelta)
+      ('Approx. 1% low: {0:+0.0;-0.0;0.0} FPS' -f $lowDelta)
+      ('P99 frame time: {0:+0.00;-0.00;0.00} ms (lower is generally better)' -f $p99Delta)
+      ''
+      'Interpretation: these are descriptive differences, not proof that a setting caused the change. Different scenes, player counts, server conditions, background load, thermal state or PresentMon versions can affect results.'
+    )
+    $output.Text=$lines -join [Environment]::NewLine
+    Log ('Compared two frame-pacing captures for '+$a.ProcessName+' and '+$b.ProcessName+'.')
+  }.GetNewClosure())
+  $open.Add_Click({
+    if($list.SelectedIndices.Count -ne 1){[Windows.Forms.MessageBox]::Show('Select one capture to open its CSV.','Frame pacing history')|Out-Null;return}
+    $item=$script:frameHistoryItems[$list.SelectedIndices[0]]
+    if(-not(Test-Path -LiteralPath $item.CsvPath -PathType Leaf)){[Windows.Forms.MessageBox]::Show('The saved CSV file is no longer available at this path.','Frame pacing history')|Out-Null;return}
+    try{Start-Process -FilePath $item.CsvPath -ErrorAction Stop}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Could not open CSV')|Out-Null}
+  }.GetNewClosure())
+  $close.Add_Click({$dialog.Close()})
+  & $refreshHistory
+  [void]$dialog.ShowDialog($f)
+}
+
 function ShowGamePerformanceMonitor {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
   if($name -notmatch '^[A-Za-z0-9_.-]+$'){[Windows.Forms.MessageBox]::Show('Enter a game process name first.','Performance monitor')|Out-Null;return}
@@ -1816,6 +1913,8 @@ $gPresetLabel=New-Object Windows.Forms.Label;$gPresetLabel.Text='Graphics preset
 $script:gameGraphicsPreset=New-Object Windows.Forms.ComboBox;$script:gameGraphicsPreset.DropDownStyle='DropDownList';$script:gameGraphicsPreset.Items.AddRange([object[]]@('Low','Balanced'));$script:gameGraphicsPreset.SelectedItem='Low';$script:gameGraphicsPreset.Location='235,225';$script:gameGraphicsPreset.Size='150,25';$gaming.Controls.Add($script:gameGraphicsPreset)
 $gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGameGraphicsGuide})
 $gDetect=Btn $gaming 'Detect running apps' 625 220 200;$gDetect.Add_Click({ShowDetectedGamesDialog})
+$gFrameCapture=Btn $gaming 'Frame pacing capture' 690 290 170;$gFrameCapture.Add_Click({ShowFramePacingAnalyzer})
+$gFrameHistory=Btn $gaming 'Frame pacing compare' 690 335 170;$gFrameHistory.Add_Click({ShowFramePacingComparison})
 $gMonitor=Btn $gaming 'Performance monitor' 690 380 170;$gMonitor.Add_Click({ShowGamePerformanceMonitor})
 $gHistory=Btn $gaming 'Performance history' 690 420 170;$gHistory.Add_Click({ShowGamePerformanceHistory})
 $gAdvisor=Btn $gaming 'Optimization advisor' 690 460 170;$gAdvisor.Add_Click({ShowGameOptimizationAdvisor})
