@@ -158,6 +158,56 @@ function ScanPrivacyFeatures {
   return $items
 }
 
+
+function ApplyPrivacyToggle([string]$feature,[bool]$enabled) {
+  $settings=@{
+    'Advertising ID'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0}
+    'Tailored experiences'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy';Name='TailoredExperiencesWithDiagnosticDataEnabled';Value=0}
+    'Content suggestions'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SubscribedContent-338389Enabled';Value=0}
+    'Widgets icon'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';Name='TaskbarDa';Value=0}
+    'Copilot policy'=@{Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot';Name='TurnOffWindowsCopilot';Value=1}
+  }
+  if(-not $settings.ContainsKey($feature)){throw "Unknown privacy setting: $feature"}
+  $item=$settings[$feature]
+  $value=if($enabled){[int]$item.Value}else{[int](1-$item.Value)}
+  $description=switch($feature){
+    'Advertising ID' {if($enabled){'Disable per-user advertising ID'}else{'Allow per-user advertising ID preference'}}
+    'Tailored experiences' {if($enabled){'Disable tailored experiences preference'}else{'Allow tailored experiences preference'}}
+    'Content suggestions' {if($enabled){'Disable selected consumer content suggestions'}else{'Allow selected consumer content suggestions'}}
+    'Widgets icon' {if($enabled){'Hide Widgets taskbar icon'}else{'Show Widgets taskbar icon'}}
+    'Copilot policy' {if($enabled){'Set per-user policy to turn off Windows Copilot where supported'}else{'Remove this per-user Copilot policy override'}}
+  }
+  $answer=[Windows.Forms.MessageBox]::Show($description + [Environment]::NewLine + [Environment]::NewLine + 'A backup will be saved before changing the registry. Continue?',$feature,[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return $false}
+  if($feature -eq 'Copilot policy' -and -not $enabled){
+    # Restore policy absence only when no prior snapshot exists is not safe; use the regular reversible writer for the default value.
+  }
+  SetDwordReversible $item.Path $item.Name $value
+  if($feature -eq 'Widgets icon'){
+    Log 'Widgets toggle controls taskbar icon visibility only; it does not uninstall or stop the Widgets package.'
+  }
+  if($feature -eq 'Copilot policy'){
+    Log 'Copilot policy may be ignored on some Windows editions/builds and does not uninstall the Copilot app.'
+  }
+  return $true
+}
+function SyncPrivacyToggles {
+  if(-not $script:privacyToggles){return}
+  $map=@{
+    'Advertising ID'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo','Enabled',0)
+    'Tailored experiences'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy','TailoredExperiencesWithDiagnosticDataEnabled',0)
+    'Content suggestions'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager','SubscribedContent-338389Enabled',0)
+    'Widgets icon'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced','TaskbarDa',0)
+    'Copilot policy'=@('HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot','TurnOffWindowsCopilot',1)
+  }
+  foreach($feature in $map.Keys){
+    $entry=$map[$feature]
+    $raw=GetRegistrySettingStatus $entry[0] $entry[1]
+    $control=$script:privacyToggles[$feature]
+    $control.Checked=($raw -ne 'Not configured' -and [string]$raw -eq [string]$entry[2])
+  }
+}
+
 function Optimize {
   $items=@(
     @{Title='Disable per-user advertising ID';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0},
@@ -194,11 +244,38 @@ $full=Btn $home 'FULL OPTIMIZATION' 215 65 220
 $export=Btn $home 'Export report' 450 65
 $script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
 $privacy=Tab 'Privacy & AI'
-$pt=New-Object Windows.Forms.Label;$pt.Text='Read-only scan first: identifies Windows build, selected privacy preferences, and optional app packages. Presence does not prove a feature is active.';$pt.Location='20,15';$pt.Size='800,45';$privacy.Controls.Add($pt)
-$sb=Btn $privacy 'Scan privacy & AI features' 20 65 230;$sb.Add_Click({[void](ScanPrivacyFeatures)})
-$pb=Btn $privacy 'Apply current privacy settings' 270 65 250;$pb.Add_Click({Optimize})
-$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,115';$script:featureList.Size='800,115';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,275';$script:backupList.Size='800,145';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
+$pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
+$sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
+$script:privacyToggles=@{}
+$toggleDefs=@(
+  @{Key='Advertising ID';Text='Disable advertising ID';X=20;Y=108;W=240},
+  @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
+  @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
+  @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
+  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
+)
+foreach($def in $toggleDefs){
+  $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
+  $script:privacyToggles[$def.Key]=$cb
+  $key=$def.Key
+  $cb.Add_CheckedChanged({
+    if($script:loadingPrivacyToggles){return}
+    try{
+      if(ApplyPrivacyToggle $key $this.Checked){RefreshBackupList}
+      else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
+    }catch{
+      Log "Privacy toggle failed ($key): $($_.Exception.Message)"
+      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Toggle failed')|Out-Null
+      $script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
+    }
+  }.GetNewClosure())
+}
+$script:loadingPrivacyToggles=$true
+SyncPrivacyToggles
+$script:loadingPrivacyToggles=$false
+$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
+$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
+$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
 $rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
 $rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
 $gaming=Tab 'Gaming'
@@ -211,5 +288,5 @@ $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;Diagnose;[void](ScanPrivacyFeatures)
+Log 'Started. No system settings changed on launch.';RefreshBackupList;Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
