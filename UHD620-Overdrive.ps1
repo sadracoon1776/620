@@ -170,6 +170,84 @@ function OpenDiskCleanup {
   }
 }
 
+function GetGamingSessionRecoveryPath { Join-Path $Root 'GamingSessionRecovery.json' }
+function GetActivePowerPlan {
+  $plans=@(GetPowerPlanEntries|Where-Object Active)
+  if($plans.Count -ne 1){throw 'Windows did not report exactly one active power plan.'}
+  return $plans[0]
+}
+function RefreshGamingSessionPlans {
+  $script:gamingSessionPlans=@(GetPowerPlanEntries)
+  $script:gamingSessionPlan.Items.Clear()
+  [void]$script:gamingSessionPlan.Items.Add('Keep current plan')
+  foreach($plan in $script:gamingSessionPlans){[void]$script:gamingSessionPlan.Items.Add("$($plan.Name) — $($plan.Guid)")}
+  $script:gamingSessionPlan.SelectedIndex=0
+  $recovery=GetGamingSessionRecoveryPath
+  if(Test-Path -LiteralPath $recovery){$script:gamingSessionStatus.Text='A saved gaming-session recovery record exists. Restore it before starting another session.';$script:gamingSessionRecover.Enabled=$true}
+  else{$script:gamingSessionStatus.Text='Ready. Choose an existing plan or keep the current plan.';$script:gamingSessionRecover.Enabled=$false}
+}
+function StartGamingSession {
+  if($script:gamingSessionActive){[Windows.Forms.MessageBox]::Show('A gaming session is already active.','Gaming Session')|Out-Null;return}
+  $recovery=GetGamingSessionRecoveryPath
+  if(Test-Path -LiteralPath $recovery){[Windows.Forms.MessageBox]::Show('A previous session recovery record exists. Restore it first.','Gaming Session')|Out-Null;return}
+  try{
+    $original=GetActivePowerPlan
+    $selectedIndex=$script:gamingSessionPlan.SelectedIndex
+    $target=$null
+    if($selectedIndex -gt 0 -and ($selectedIndex-1) -lt $script:gamingSessionPlans.Count){$target=$script:gamingSessionPlans[$selectedIndex-1]}
+    if($target -and $target.Guid -eq $original.Guid){$target=$null}
+    $targetText=if($target){"switch to '$($target.Name)'"}else{'keep the current Windows power plan'}
+    $message="Start a gaming session and $targetText? The original plan will be saved first and can be restored when the session ends. No processes or security settings will be changed."
+    if([Windows.Forms.MessageBox]::Show($message,'Start Gaming Session',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
+    $record=[pscustomobject]@{PreviousGuid=$original.Guid;PreviousName=$original.Name;TargetGuid=if($target){$target.Guid}else{$original.Guid};TargetName=if($target){$target.Name}else{$original.Name};StartedAt=(Get-Date).ToString('o')}
+    $record|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $recovery -Encoding UTF8
+    if($target){
+      & powercfg.exe /setactive $target.Guid
+      if($LASTEXITCODE -ne 0){throw "Windows rejected the selected power plan (exit code $LASTEXITCODE). The recovery record was retained."}
+      $verified=@(GetPowerPlanEntries|Where-Object {$_.Active -and $_.Guid -eq $target.Guid})
+      if($verified.Count -ne 1){throw 'Windows did not verify the selected power plan. The recovery record was retained.'}
+    }
+    $script:gamingSessionActive=$true
+    $script:gamingSessionStatus.Text="Session active since $($record.StartedAt). Original plan: $($original.Name)."
+    $script:gamingSessionStart.Enabled=$false;$script:gamingSessionEnd.Enabled=$true;$script:gamingSessionRecover.Enabled=$false
+    Log "Gaming session started. Active plan: $($record.TargetName); saved original: $($original.Name)."
+    RefreshPowerPlans
+  }catch{
+    $script:gamingSessionStatus.Text="Could not start session: $($_.Exception.Message)"
+    Log "Gaming session start failed: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Gaming Session failed')|Out-Null
+  }
+}
+function RestoreGamingSession([bool]$quiet=$false) {
+  $recovery=GetGamingSessionRecoveryPath
+  if(-not (Test-Path -LiteralPath $recovery)){
+    if(-not $quiet){[Windows.Forms.MessageBox]::Show('No saved gaming session needs recovery.','Gaming Session')|Out-Null}
+    return
+  }
+  try{
+    $record=Get-Content -LiteralPath $recovery -Raw|ConvertFrom-Json
+    try{$previousGuid=[guid]::Parse([string]$record.PreviousGuid)}catch{throw 'The saved original power-plan identifier is invalid; recovery was blocked.'}
+    $available=@(GetPowerPlanEntries)
+    $match=@($available|Where-Object {$_.Guid -eq $previousGuid.ToString()})
+    if($match.Count -ne 1){throw 'The original power plan is no longer installed. The recovery record was kept.'}
+    if(-not $quiet -and [Windows.Forms.MessageBox]::Show("End the gaming session and restore '$($record.PreviousName)'?",'End Gaming Session',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
+    & powercfg.exe /setactive $previousGuid.ToString()
+    if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE). The recovery record was kept."}
+    $verified=@(GetPowerPlanEntries|Where-Object {$_.Active -and $_.Guid -eq $previousGuid.ToString()})
+    if($verified.Count -ne 1){throw 'Windows did not verify the restored original plan. The recovery record was kept.'}
+    Remove-Item -LiteralPath $recovery -Force
+    $script:gamingSessionActive=$false
+    $script:gamingSessionStatus.Text="Session ended. Restored '$($record.PreviousName)'."
+    $script:gamingSessionStart.Enabled=$true;$script:gamingSessionEnd.Enabled=$false;$script:gamingSessionRecover.Enabled=$false
+    Log "Gaming session ended; restored and verified original plan $($record.PreviousName)."
+    RefreshPowerPlans
+  }catch{
+    $script:gamingSessionStatus.Text="Restore incomplete: $($_.Exception.Message)"
+    Log "Gaming session restore failed: $($_.Exception.Message)"
+    if(-not $quiet){[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Gaming Session restore failed')|Out-Null}
+  }
+}
+
 function GetDeviceDriverReport {
   $signedDrivers=@{}
   try{foreach($driver in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)){if($driver.DeviceID){$signedDrivers[$driver.DeviceID.ToUpperInvariant()]=$driver}}}
@@ -1521,6 +1599,30 @@ $powerRestore=Btn $powerTab 'Restore previous plan' 245 355 210;$powerRestore.Ad
 $script:powerPlanStatus=New-Object Windows.Forms.Label;$script:powerPlanStatus.Text='Power plan inventory not loaded.';$script:powerPlanStatus.Location='20,415';$script:powerPlanStatus.Size='800,30';$powerTab.Controls.Add($script:powerPlanStatus)
 $powerNote=New-Object Windows.Forms.Label;$powerNote.Text='A high-performance plan may increase heat, fan noise, and battery drain. Only existing plans are selected; the original active plan is saved before the first switch.';$powerNote.Location='20,450';$powerNote.Size='800,42';$powerTab.Controls.Add($powerNote)
 
+$gamingSessionTab=Tab 'Gaming Session'
+$gamingSessionIntro=New-Object Windows.Forms.Label
+$gamingSessionIntro.Text='Start a reversible gaming session. The tool can switch only to an existing Windows power plan and records the original plan before making a change.'
+$gamingSessionIntro.Location='20,15';$gamingSessionIntro.Size='820,48';$gamingSessionTab.Controls.Add($gamingSessionIntro)
+$gamingSessionPlanLabel=New-Object Windows.Forms.Label
+$gamingSessionPlanLabel.Text='Power plan for this session:'
+$gamingSessionPlanLabel.Location='20,80';$gamingSessionPlanLabel.Size='240,22';$gamingSessionTab.Controls.Add($gamingSessionPlanLabel)
+$script:gamingSessionPlan=New-Object Windows.Forms.ComboBox
+$script:gamingSessionPlan.DropDownStyle='DropDownList';$script:gamingSessionPlan.Location='20,108';$script:gamingSessionPlan.Size='540,28';$gamingSessionTab.Controls.Add($script:gamingSessionPlan)
+$script:gamingSessionStart=Btn $gamingSessionTab 'Start gaming session' 20 160 220
+$script:gamingSessionStart.Add_Click({StartGamingSession})
+$script:gamingSessionEnd=Btn $gamingSessionTab 'End and restore' 255 160 190
+$script:gamingSessionEnd.Enabled=$false;$script:gamingSessionEnd.Add_Click({RestoreGamingSession})
+$script:gamingSessionRecover=Btn $gamingSessionTab 'Recover previous session' 460 160 230
+$script:gamingSessionRecover.Enabled=$false;$script:gamingSessionRecover.Add_Click({RestoreGamingSession})
+$script:gamingSessionStatus=New-Object Windows.Forms.Label
+$script:gamingSessionStatus.Text='Loading available power plans...'
+$script:gamingSessionStatus.Location='20,215';$script:gamingSessionStatus.Size='820,55';$gamingSessionTab.Controls.Add($script:gamingSessionStatus)
+$gamingSessionSafety=New-Object Windows.Forms.Label
+$gamingSessionSafety.Text='This feature does not terminate apps, change process priority, disable Defender/Firewall/Windows Update, edit game files, alter CPU clocks or voltage, or promise higher FPS. High-performance plans can increase heat, fan noise and battery drain. If the app closes unexpectedly, the saved recovery button can restore the original plan next time.'
+$gamingSessionSafety.Location='20,285';$gamingSessionSafety.Size='820,110';$gamingSessionTab.Controls.Add($gamingSessionSafety)
+$script:gamingSessionActive=$false
+RefreshGamingSessionPlans
+$gamingSessionTab.Add_VisibleChanged({if($gamingSessionTab.Visible){try{RefreshGamingSessionPlans}catch{$script:gamingSessionStatus.Text=$_.Exception.Message}}})
 $gaming=Tab 'Gaming'
 $gl=New-Object Windows.Forms.Label;$gl.Text='Game process name (without .exe):';$gl.Location='20,20';$gl.Size='500,22';$gaming.Controls.Add($gl)
 $script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,45';$script:game.Size='260,25';$gaming.Controls.Add($script:game)
@@ -1586,6 +1688,6 @@ $baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveB
 $script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};RestoreGamePriorities})
+$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};if($script:gamingSessionActive){RestoreGamingSession $true};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
