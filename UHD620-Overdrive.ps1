@@ -766,6 +766,9 @@ function ScanPrivacyFeatures {
   $items.Add([pscustomobject]@{Feature='Advertising ID';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled');Detail='Per-user preference. 0 usually means disabled; not configured means Windows default may apply.'})
   $items.Add([pscustomobject]@{Feature='Tailored experiences';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled');Detail='Per-user preference. 0 usually means disabled; not configured means Windows default may apply.'})
   $items.Add([pscustomobject]@{Feature='Consumer content suggestions';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SubscribedContent-338389Enabled');Detail='One content-suggestion preference only; this is not a complete telemetry switch.'})
+  $items.Add([pscustomobject]@{Feature='Windows tips';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SoftLandingEnabled');Detail='Per-user Windows tips and suggestion experience preference; availability varies by Windows build.'})
+  $items.Add([pscustomobject]@{Feature='Suggested app installs';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SilentInstalledAppsEnabled');Detail='Per-user preference related to silently installing suggested apps; does not uninstall existing apps.'})
+  $items.Add([pscustomobject]@{Feature='Settings suggestions';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'SystemPaneSuggestionsEnabled');Detail='Per-user Settings suggestions preference; exact surfaces vary by Windows version.'})
   $copilot='Package not detected'
   try {
     $pkg=Get-AppxPackage -Name '*Copilot*' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -803,6 +806,9 @@ function ApplyPrivacyToggle([string]$feature,[bool]$enabled) {
     'Advertising ID'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0}
     'Tailored experiences'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy';Name='TailoredExperiencesWithDiagnosticDataEnabled';Value=0}
     'Content suggestions'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SubscribedContent-338389Enabled';Value=0}
+    'Windows tips'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SoftLandingEnabled';Value=0}
+    'Suggested app installs'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SilentInstalledAppsEnabled';Value=0}
+    'Settings suggestions'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';Name='SystemPaneSuggestionsEnabled';Value=0}
     'Widgets icon'=@{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';Name='TaskbarDa';Value=0}
     'Copilot policy'=@{Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot';Name='TurnOffWindowsCopilot';Value=1}
   }
@@ -813,6 +819,9 @@ function ApplyPrivacyToggle([string]$feature,[bool]$enabled) {
     'Advertising ID' {if($enabled){'Disable per-user advertising ID'}else{'Allow per-user advertising ID preference'}}
     'Tailored experiences' {if($enabled){'Disable tailored experiences preference'}else{'Allow tailored experiences preference'}}
     'Content suggestions' {if($enabled){'Disable selected consumer content suggestions'}else{'Allow selected consumer content suggestions'}}
+    'Windows tips' {if($enabled){'Disable the per-user Windows tips preference'}else{'Allow the per-user Windows tips preference'}}
+    'Suggested app installs' {if($enabled){'Disable the per-user suggested app installation preference'}else{'Allow the per-user suggested app installation preference'}}
+    'Settings suggestions' {if($enabled){'Disable per-user Settings suggestions'}else{'Allow per-user Settings suggestions'}}
     'Widgets icon' {if($enabled){'Hide Widgets taskbar icon'}else{'Show Widgets taskbar icon'}}
     'Copilot policy' {if($enabled){'Set per-user policy to turn off Windows Copilot where supported'}else{'Remove this per-user Copilot policy override'}}
   }
@@ -836,6 +845,9 @@ function SyncPrivacyToggles {
     'Advertising ID'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo','Enabled',0)
     'Tailored experiences'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy','TailoredExperiencesWithDiagnosticDataEnabled',0)
     'Content suggestions'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager','SubscribedContent-338389Enabled',0)
+    'Windows tips'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager','SoftLandingEnabled',0)
+    'Suggested app installs'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager','SilentInstalledAppsEnabled',0)
+    'Settings suggestions'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced','SystemPaneSuggestionsEnabled',0)
     'Widgets icon'=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced','TaskbarDa',0)
     'Copilot policy'=@('HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot','TurnOffWindowsCopilot',1)
   }
@@ -851,7 +863,10 @@ function Optimize {
   $items=@(
     @{Title='Disable per-user advertising ID';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0},
     @{Title='Disable tailored experiences';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy';Name='TailoredExperiencesWithDiagnosticDataEnabled';Value=0},
-    @{Title='Reduce consumer content suggestions';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SubscribedContent-338389Enabled';Value=0}
+    @{Title='Reduce consumer content suggestions';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SubscribedContent-338389Enabled';Value=0},
+    @{Title='Disable Windows tips preference';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SoftLandingEnabled';Value=0},
+    @{Title='Disable suggested app installation preference';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager';Name='SilentInstalledAppsEnabled';Value=0},
+    @{Title='Disable Settings suggestions';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';Name='SystemPaneSuggestionsEnabled';Value=0}
   )
   $summary=($items | ForEach-Object {$_.Title}) -join [Environment]::NewLine
   $msg="The following reversible per-user settings will be changed:" + [Environment]::NewLine + $summary + [Environment]::NewLine + [Environment]::NewLine + 'This first release preserves Defender, Firewall, Windows Update, and essential services. Continue?'
@@ -1722,7 +1737,10 @@ $toggleDefs=@(
   @{Key='Tailored experiences';Text='Disable tailored experiences';X=280;Y=108;W=260},
   @{Key='Content suggestions';Text='Disable consumer suggestions';X=550;Y=108;W=260},
   @{Key='Widgets icon';Text='Hide Widgets taskbar icon';X=20;Y=145;W=240},
-  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360}
+  @{Key='Copilot policy';Text='Block Copilot (policy, if supported)';X=280;Y=145;W=360},
+  @{Key='Windows tips';Text='Disable Windows tips';X=20;Y=182;W=240},
+  @{Key='Suggested app installs';Text='Block suggested app installs';X=280;Y=182;W=260},
+  @{Key='Settings suggestions';Text='Disable Settings suggestions';X=550;Y=182;W=260}
 )
 foreach($def in $toggleDefs){
   $cb=New-Object Windows.Forms.CheckBox;$cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,28);$cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$privacy.Controls.Add($cb)
@@ -1744,11 +1762,11 @@ foreach($def in $toggleDefs){
 $script:loadingPrivacyToggles=$true
 SyncPrivacyToggles
 $script:loadingPrivacyToggles=$false
-$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,185';$note.Size='800,42';$privacy.Controls.Add($note)
-$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,230';$script:featureList.Size='800,85';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
-$rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
-$rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
+$note=New-Object Windows.Forms.Label;$note.Text='Widgets control: hides/shows its taskbar icon only. Copilot policy is edition/build dependent and does not uninstall the app. Recall/NPU and Windows build are information-only.';$note.Location='20,218';$note.Size='800,42';$privacy.Controls.Add($note)
+$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,265';$script:featureList.Size='800,80';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
+$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,355';$script:backupList.Size='800,80';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
+$rb=Btn $privacy 'Restore selected backup' 20 455 220;$rb.Add_Click({RestoreSelectedBackup})
+$rf=Btn $privacy 'Refresh backups' 255 455 180;$rf.Add_Click({RefreshBackupList})
 $storageTab=Tab 'Storage'
 $storageIntro=New-Object Windows.Forms.Label
 $storageIntro.Text='Review fixed-drive capacity, free space, Windows-reported disk type and provider-reported health. No files are deleted.'
