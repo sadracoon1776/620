@@ -1001,6 +1001,72 @@ $f=New-Object Windows.Forms.Form
 $f.Text='UHD 620 Overdrive';$f.Size=New-Object Drawing.Size(940,690);$f.MinimumSize=New-Object Drawing.Size(820,580);$f.StartPosition='CenterScreen'
 $f.BackColor=[Drawing.Color]::FromArgb(20,24,32);$f.ForeColor=[Drawing.Color]::Gainsboro
 
+function GetLiveSystemSnapshot {
+  $cpuPercent=$null
+  $cpuSource='Unavailable'
+  try{
+    $cpuSample=Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop
+    if($null -ne $cpuSample.PercentProcessorTime){$cpuPercent=[Math]::Max(0,[Math]::Min(100,[double]$cpuSample.PercentProcessorTime));$cpuSource='Windows performance provider'}
+  }catch{}
+  if($null -eq $cpuPercent){
+    try{$cpu=Get-CimInstance Win32_Processor -ErrorAction Stop|Select-Object -First 1;if($null -ne $cpu.LoadPercentage){$cpuPercent=[Math]::Max(0,[Math]::Min(100,[double]$cpu.LoadPercentage));$cpuSource='Win32_Processor snapshot (fallback)'}}catch{}
+  }
+  $memoryPercent=$null;$usedGB=$null;$availableGB=$null;$totalGB=$null
+  try{
+    $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $totalKB=[double]$os.TotalVisibleMemorySize;$freeKB=[double]$os.FreePhysicalMemory
+    if($totalKB -gt 0){$totalGB=[Math]::Round($totalKB/1MB,2);$availableGB=[Math]::Round($freeKB/1MB,2);$usedGB=[Math]::Round(($totalKB-$freeKB)/1MB,2);$memoryPercent=[Math]::Max(0,[Math]::Min(100,[Math]::Round(100*($totalKB-$freeKB)/$totalKB,1)))}
+  }catch{}
+  $battery=$null
+  try{
+    $b=Get-CimInstance Win32_Battery -ErrorAction Stop|Select-Object -First 1
+    if($b){$battery=[pscustomobject]@{Name=$b.Name;ChargePercent=$b.EstimatedChargeRemaining;Status=[string]$b.Status;BatteryStatus=$b.BatteryStatus;EstimatedMinutes=$b.EstimatedRunTime}}
+  }catch{}
+  $power='Unavailable'
+  try{$power=((& powercfg.exe /getactivescheme 2>$null) -join ' ').Trim();if(-not $power){$power='Unavailable'}}catch{}
+  [pscustomobject]@{Collected=(Get-Date);CpuPercent=$cpuPercent;CpuSource=$cpuSource;MemoryPercent=$memoryPercent;MemoryUsedGB=$usedGB;MemoryAvailableGB=$availableGB;MemoryTotalGB=$totalGB;Battery=$battery;PowerPlan=$power;GpuTelemetry='Not available through this dashboard; no GPU utilization or temperature is inferred.'}
+}
+function UpdateLiveMonitor {
+  if(-not $script:liveCpuValue){return}
+  try{
+    $snapshot=GetLiveSystemSnapshot
+    if($null -ne $snapshot.CpuPercent){
+      $script:liveCpuValue.Text=('{0:N0}%' -f $snapshot.CpuPercent)
+      $script:liveCpuBar.Value=[int][Math]::Round($snapshot.CpuPercent)
+      $script:liveCpuHistory.Add([double]$snapshot.CpuPercent)
+      if($script:liveCpuHistory.Count -gt 24){$script:liveCpuHistory.RemoveAt(0)}
+    }else{$script:liveCpuValue.Text='Unavailable';$script:liveCpuBar.Value=0}
+    if($null -ne $snapshot.MemoryPercent){
+      $script:liveMemoryValue.Text=('{0:N1}%  |  {1:N2} / {2:N2} GB used' -f $snapshot.MemoryPercent,$snapshot.MemoryUsedGB,$snapshot.MemoryTotalGB)
+      $script:liveMemoryBar.Value=[int][Math]::Round($snapshot.MemoryPercent)
+      $script:liveMemoryHistory.Add([double]$snapshot.MemoryPercent)
+      if($script:liveMemoryHistory.Count -gt 24){$script:liveMemoryHistory.RemoveAt(0)}
+    }else{$script:liveMemoryValue.Text='Unavailable';$script:liveMemoryBar.Value=0}
+    if($snapshot.Battery -and $null -ne $snapshot.Battery.ChargePercent){
+      $charge=[Math]::Max(0,[Math]::Min(100,[int]$snapshot.Battery.ChargePercent))
+      $script:liveBatteryValue.Text=('{0}%  |  {1}  |  {2}' -f $charge,$snapshot.Battery.Status,$snapshot.Battery.Name)
+      $script:liveBatteryBar.Value=$charge
+      if($snapshot.Battery.EstimatedMinutes -and [int]$snapshot.Battery.EstimatedMinutes -gt 0){$script:liveBatteryValue.Text+='  |  est. '+[int]$snapshot.Battery.EstimatedMinutes+' min'}
+    }else{$script:liveBatteryValue.Text='No battery data returned (desktop/provider dependent).';$script:liveBatteryBar.Value=0}
+    $script:livePowerValue.Text=$snapshot.PowerPlan
+    $script:liveCpuSource.Text=('CPU source: '+$snapshot.CpuSource)
+    $script:liveGpuNote.Text=$snapshot.GpuTelemetry
+    $script:liveUpdated.Text=('Last updated: '+$snapshot.Collected.ToString('HH:mm:ss'))
+    $bars=[char[]]@('▁','▂','▃','▄','▅','▆','▇','█')
+    $cpuSpark=if($script:liveCpuHistory.Count){-join @($script:liveCpuHistory|ForEach-Object{$bars[[Math]::Min(7,[Math]::Max(0,[int][Math]::Floor($_/12.51)))]})}else{'Waiting for samples'}
+    $memSpark=if($script:liveMemoryHistory.Count){-join @($script:liveMemoryHistory|ForEach-Object{$bars[[Math]::Min(7,[Math]::Max(0,[int][Math]::Floor($_/12.51)))]})}else{'Waiting for samples'}
+    $script:liveTrend.Text=("CPU  {0}{1}Memory  {2}{3}" -f $cpuSpark,[Environment]::NewLine,$memSpark,[Environment]::NewLine)
+    $script:liveSampleCount.Text=('Rolling trend: latest {0} samples at approximately 2-second intervals.' -f $script:liveCpuHistory.Count)
+  }catch{
+    $script:liveUpdated.Text=('Refresh failed: '+$_.Exception.Message)
+    Log ('Live monitor refresh failed: '+$_.Exception.Message)
+  }
+}
+function SetLiveMonitorRunning([bool]$running) {
+  if($running){$script:liveTimer.Start();$script:livePause.Text='Pause updates';UpdateLiveMonitor}
+  else{$script:liveTimer.Stop();$script:livePause.Text='Resume updates'}
+}
+
 function GetPowerPlanEntries {
   $items=New-Object System.Collections.Generic.List[object]
   $output=& powercfg.exe /list 2>&1
@@ -1085,6 +1151,33 @@ $scan=Btn $home 'Scan hardware' 20 65
 $full=Btn $home 'FULL OPTIMIZATION' 215 65 220
 $export=Btn $home 'Export report' 450 65
 $script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
+$live=Tab 'Live Monitor'
+$liveIntro=New-Object Windows.Forms.Label;$liveIntro.Text='Read-only system snapshot, refreshed about every 2 seconds. Trends show recent samples from this app session.';$liveIntro.Location='20,12';$liveIntro.Size='820,38';$live.Controls.Add($liveIntro)
+$liveCpuLabel=New-Object Windows.Forms.Label;$liveCpuLabel.Text='Total CPU load:';$liveCpuLabel.Location='20,65';$liveCpuLabel.Size='150,24';$live.Controls.Add($liveCpuLabel)
+$script:liveCpuValue=New-Object Windows.Forms.Label;$script:liveCpuValue.Text='Waiting...';$script:liveCpuValue.Location='190,65';$script:liveCpuValue.Size='250,24';$live.Controls.Add($script:liveCpuValue)
+$script:liveCpuBar=New-Object Windows.Forms.ProgressBar;$script:liveCpuBar.Location='20,92';$script:liveCpuBar.Size='790,22';$script:liveCpuBar.Maximum=100;$live.Controls.Add($script:liveCpuBar)
+$script:liveCpuSource=New-Object Windows.Forms.Label;$script:liveCpuSource.Text='CPU source: waiting';$script:liveCpuSource.Location='20,118';$script:liveCpuSource.Size='790,22';$live.Controls.Add($script:liveCpuSource)
+$liveMemLabel=New-Object Windows.Forms.Label;$liveMemLabel.Text='System memory:';$liveMemLabel.Location='20,155';$liveMemLabel.Size='150,24';$live.Controls.Add($liveMemLabel)
+$script:liveMemoryValue=New-Object Windows.Forms.Label;$script:liveMemoryValue.Text='Waiting...';$script:liveMemoryValue.Location='190,155';$script:liveMemoryValue.Size='600,24';$live.Controls.Add($script:liveMemoryValue)
+$script:liveMemoryBar=New-Object Windows.Forms.ProgressBar;$script:liveMemoryBar.Location='20,182';$script:liveMemoryBar.Size='790,22';$script:liveMemoryBar.Maximum=100;$live.Controls.Add($script:liveMemoryBar)
+$liveBatteryLabel=New-Object Windows.Forms.Label;$liveBatteryLabel.Text='Battery:';$liveBatteryLabel.Location='20,220';$liveBatteryLabel.Size='150,24';$live.Controls.Add($liveBatteryLabel)
+$script:liveBatteryValue=New-Object Windows.Forms.Label;$script:liveBatteryValue.Text='Waiting...';$script:liveBatteryValue.Location='190,220';$script:liveBatteryValue.Size='600,24';$live.Controls.Add($script:liveBatteryValue)
+$script:liveBatteryBar=New-Object Windows.Forms.ProgressBar;$script:liveBatteryBar.Location='20,247';$script:liveBatteryBar.Size='790,22';$script:liveBatteryBar.Maximum=100;$live.Controls.Add($script:liveBatteryBar)
+$livePowerLabel=New-Object Windows.Forms.Label;$livePowerLabel.Text='Active power plan:';$livePowerLabel.Location='20,285';$livePowerLabel.Size='150,24';$live.Controls.Add($livePowerLabel)
+$script:livePowerValue=New-Object Windows.Forms.Label;$script:livePowerValue.Text='Waiting...';$script:livePowerValue.Location='190,285';$script:livePowerValue.Size='620,45';$live.Controls.Add($script:livePowerValue)
+$liveTrendLabel=New-Object Windows.Forms.Label;$liveTrendLabel.Text='Recent trend:';$liveTrendLabel.Location='20,335';$liveTrendLabel.Size='150,24';$live.Controls.Add($liveTrendLabel)
+$script:liveTrend=New-Object Windows.Forms.TextBox;$script:liveTrend.Multiline=$true;$script:liveTrend.ReadOnly=$true;$script:liveTrend.Font=New-Object Drawing.Font('Consolas',11);$script:liveTrend.Location='190,330';$script:liveTrend.Size='620,60';$live.Controls.Add($script:liveTrend)
+$script:liveSampleCount=New-Object Windows.Forms.Label;$script:liveSampleCount.Text='Rolling trend: waiting for samples.';$script:liveSampleCount.Location='20,400';$script:liveSampleCount.Size='790,22';$live.Controls.Add($script:liveSampleCount)
+$script:liveGpuNote=New-Object Windows.Forms.Label;$script:liveGpuNote.Text='GPU telemetry unavailable.';$script:liveGpuNote.Location='20,425';$script:liveGpuNote.Size='790,35';$live.Controls.Add($script:liveGpuNote)
+$liveRefresh=Btn $live 'Refresh now' 20 465 160;$liveRefresh.Add_Click({UpdateLiveMonitor})
+$script:livePause=Btn $live 'Pause updates' 195 465 170;$live.Controls.Add($script:livePause);$script:livePause.Add_Click({SetLiveMonitorRunning (-not $script:liveTimer.Enabled)})
+$script:liveUpdated=New-Object Windows.Forms.Label;$script:liveUpdated.Text='Last updated: not yet';$script:liveUpdated.Location='390,473';$script:liveUpdated.Size='420,24';$live.Controls.Add($script:liveUpdated)
+$script:liveCpuHistory=New-Object 'System.Collections.Generic.List[double]'
+$script:liveMemoryHistory=New-Object 'System.Collections.Generic.List[double]'
+$script:liveTimer=New-Object Windows.Forms.Timer;$script:liveTimer.Interval=2000;$script:liveTimer.Add_Tick({UpdateLiveMonitor})
+$script:liveTimer.Start()
+UpdateLiveMonitor
+
 $privacy=Tab 'Privacy & AI'
 $pt=New-Object Windows.Forms.Label;$pt.Text='Toggle optional per-user privacy and interface preferences. Windows build and hardware are informational; Recall is not supported on this UHD 620-class PC.';$pt.Location='20,12';$pt.Size='800,42';$privacy.Controls.Add($pt)
 $sb=Btn $privacy 'Refresh status' 20 58 180;$sb.Add_Click({[void](ScanPrivacyFeatures);SyncPrivacyToggles;RefreshBackupList})
