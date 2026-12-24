@@ -259,9 +259,10 @@ foreach($def in $toggleDefs){
   $script:privacyToggles[$def.Key]=$cb
   $key=$def.Key
   $cb.Add_CheckedChanged({
+    param($sender,$eventArgs)
     if($script:loadingPrivacyToggles){return}
     try{
-      if(ApplyPrivacyToggle $key $this.Checked){RefreshBackupList}
+      if(ApplyPrivacyToggle $key $sender.Checked){RefreshBackupList}
       else{$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false}
     }catch{
       Log "Privacy toggle failed ($key): $($_.Exception.Message)"
