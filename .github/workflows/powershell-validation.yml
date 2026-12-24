@@ -74,6 +74,8 @@ jobs:
             'function StartGamingSession',
             'function RestoreGamingSession',
             'function LoadFoxholeOptimizationProfile',
+            'function GetFramePacingSummary',
+            'function ShowFramePacingAnalyzer',
             'function GetDeviceDriverReport',
             'function RefreshDeviceDriverReport',
             'function OpenDeviceManager',
