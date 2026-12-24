@@ -25,6 +25,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
 7. Power Plan — inspect existing Windows power plans, switch between them with confirmation, and restore the previously active plan.
 8. Live Monitor — read-only CPU load, memory use, battery estimates, fixed-volume free space, and active power plan snapshots refreshed every 2.5 seconds.
+9. Processes — inspect running-process RAM, cumulative CPU time, thread count, publisher, executable path and conservative safety classification.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -40,6 +41,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Windows build and NPU status are information, not disable-able features. The Widgets checkbox controls taskbar icon visibility only; it does not uninstall Widgets. The Copilot policy may be ignored on some editions/builds and does not uninstall the app. Recall is not conclusively assessed and is not changed.
 - The Startup tab inventories current-user and machine-wide Run entries plus Startup-folder items. It only changes current-user `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` values; machine-wide and folder entries are view-only.
 - Startup Impact Analyzer adds read-only target-path, file-version, publisher/signature (when available), and purpose heuristics. It does not measure actual boot delay or attribute CPU/RAM use to an individual startup entry. It never changes startup configuration.
+- The Processes tab is read-only. It sorts processes by current working-set RAM, displays cumulative CPU seconds (not live CPU percentage), and shows path/publisher metadata when access is permitted. Windows components and session-0 processes are marked protected; user applications are advised to be closed through their own UI. The tool never terminates processes.
 - Disabled per-user startup entries are saved as JSON recovery records under `%LOCALAPPDATA%\UHD620Overdrive\DisabledStartup` and can be re-enabled from the app.
 - The Scheduled Tasks tab lists scheduled tasks and protects tasks under Microsoft paths or with Microsoft authors. It only disables non-Microsoft third-party/custom tasks after confirmation, saving the prior enabled state first.
 - Task recovery records are stored under `%LOCALAPPDATA%\UHD620Overdrive\TaskRecovery`; restoring re-enables the existing task and never recreates or edits its definition.
@@ -85,6 +87,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - This is source-level validation only. It does not launch the Windows Forms app, benchmark the UHD 620, or replace testing on the target laptop.
 
 ## Known limitations
+- Process classification is heuristic and cannot guarantee that an unfamiliar process is safe to close. The process viewer does not measure per-process CPU percentage, GPU usage, temperature, or startup impact.
 - Startup analysis is a metadata and heuristic review, not a boot-time benchmark. Windows does not provide a reliable per-entry startup delay measurement through this inventory.
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
