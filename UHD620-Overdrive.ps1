@@ -880,6 +880,73 @@ function Optimize {
   [Windows.Forms.MessageBox]::Show('Selected settings applied. Backups and logs are in ' + $Root,'UHD 620 Overdrive') | Out-Null
 }
 
+function GetAIControlReport {
+  $rows=New-Object System.Collections.Generic.List[object]
+  $definitions=@(
+    @{Feature='Windows Copilot (legacy policy)';Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot';Name='TurnOffWindowsCopilot';Scope='User';Detail='Legacy policy is deprecated and does not reliably control the newer Copilot app experience.'},
+    @{Feature='Click to Do';Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsAI';Name='DisableClickToDo';Scope='User';Detail='Windows AI policy; availability depends on Windows 11 build and supported feature rollout.'},
+    @{Feature='Recall snapshot saving';Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsAI';Name='DisableAIDataAnalysis';Scope='User';Detail='Disables saving snapshots for Recall. Applying this policy can delete snapshots already saved by Recall.'},
+    @{Feature='Paint Cocreator';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableCocreator';Scope='Device';Detail='Device-level policy. This app reports it but does not change machine-wide policy.'},
+    @{Feature='Paint Generative Fill';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableGenerativeFill';Scope='Device';Detail='Device-level policy. This app reports it but does not change machine-wide policy.'},
+    @{Feature='Paint Image Creator';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableImageCreator';Scope='Device';Detail='Device-level policy. This app reports it but does not change machine-wide policy.'},
+    @{Feature='Notepad AI';Path='HKLM:\Software\Policies\WindowsNotepad';Name='DisableAIFeatures';Scope='Device';Detail='Machine-wide Notepad policy; this app reports it but does not change machine-wide policy.'}
+  )
+  foreach($item in $definitions){
+    $raw=GetRegistrySettingStatus $item.Path $item.Name
+    $status=if($raw -eq 'Not configured'){'Not configured'}elseif($raw -eq 'Could not inspect'){'Could not inspect'}elseif([string]$raw -eq '1'){'Disabled by policy'}else{'Policy value: ' + [string]$raw}
+    $rows.Add([pscustomobject]@{Feature=$item.Feature;Status=$status;Scope=$item.Scope;Detail=$item.Detail;Path=$item.Path;Name=$item.Name})
+  }
+  foreach($appName in @('*Copilot*','*Recall*')){
+    try{
+      $packages=@(Get-AppxPackage -Name $appName -ErrorAction Stop)
+      if($packages.Count -gt 0){
+        foreach($pkg in $packages){$rows.Add([pscustomobject]@{Feature='Installed package';Status='Detected: ' + $pkg.Name;Scope='Inventory';Detail='Package presence only. This does not prove the feature is active or running.';Path='';Name=''})}
+      }else{$rows.Add([pscustomobject]@{Feature='Package search ' + $appName;Status='No current-user package detected';Scope='Inventory';Detail='This does not rule out machine-wide installation, web experiences, or other AI applications.';Path='';Name=''})}
+    }catch{$rows.Add([pscustomobject]@{Feature='Package search ' + $appName;Status='Query unavailable';Scope='Inventory';Detail=$_.Exception.Message;Path='';Name=''})}
+  }
+  $script:aiControlReport=$rows
+  if($script:aiReportList){
+    $script:aiReportList.Items.Clear()
+    foreach($row in $rows){[void]$script:aiReportList.Items.Add(('{0} | {1} | {2}' -f $row.Feature,$row.Status,$row.Scope))}
+  }
+  Log 'AI feature and policy inventory completed; no settings changed.'
+  return $rows
+}
+function SyncAIToggles {
+  if(-not $script:aiToggles){return}
+  $map=@{
+    'Windows Copilot (legacy policy)'=@('HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot','TurnOffWindowsCopilot')
+    'Click to Do'=@('HKCU:\Software\Policies\Microsoft\Windows\WindowsAI','DisableClickToDo')
+    'Recall snapshot saving'=@('HKCU:\Software\Policies\Microsoft\Windows\WindowsAI','DisableAIDataAnalysis')
+  }
+  foreach($feature in $map.Keys){
+    $entry=$map[$feature]
+    $raw=GetRegistrySettingStatus $entry[0] $entry[1]
+    $script:aiToggles[$feature].Checked=($raw -ne 'Not configured' -and [string]$raw -eq '1')
+  }
+}
+function ApplyAIToggle([string]$feature,[bool]$enabled) {
+  $settings=@{
+    'Windows Copilot (legacy policy)'=@{Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot';Name='TurnOffWindowsCopilot';Value=1}
+    'Click to Do'=@{Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsAI';Name='DisableClickToDo';Value=1}
+    'Recall snapshot saving'=@{Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsAI';Name='DisableAIDataAnalysis';Value=1}
+  }
+  if(-not $settings.ContainsKey($feature)){throw "Unknown AI control: $feature"}
+  $item=$settings[$feature]
+  $value=if($enabled){[int]$item.Value}else{0}
+  $description=switch($feature){
+    'Windows Copilot (legacy policy)' {if($enabled){'Apply the legacy per-user Windows Copilot disable policy. Microsoft marks this policy deprecated; it may not control the newer Copilot app.'}else{'Set the legacy Windows Copilot policy to its default enabled/not-configured value.'}}
+    'Click to Do' {if($enabled){'Disable Click to Do through the supported per-user Windows AI policy, where available.'}else{'Set the Click to Do policy to its default enabled/not-configured value.'}}
+    'Recall snapshot saving' {if($enabled){'Disable saving snapshots for Recall. IMPORTANT: Microsoft documents that applying this policy can delete snapshots already saved by Recall.'}else{'Allow the user choice for Recall snapshot saving again. This does not enable Recall by itself.'}}
+  }
+  $answer=[Windows.Forms.MessageBox]::Show($description + [Environment]::NewLine + [Environment]::NewLine + 'A registry backup will be saved before changing this setting. Continue?',$feature,[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return $false}
+  SetDwordReversible $item.Path $item.Name $value
+  SyncAIToggles
+  [void](GetAIControlReport)
+  return $true
+}
+
 function GetGameProfiles {
   if(-not (Test-Path -LiteralPath $script:GameProfilesFile)){return @()}
   try{
@@ -1769,6 +1836,49 @@ $script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Locatio
 $script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,355';$script:backupList.Size='800,80';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
 $rb=Btn $privacy 'Restore selected backup' 20 455 220;$rb.Add_Click({RestoreSelectedBackup})
 $rf=Btn $privacy 'Refresh backups' 255 455 180;$rf.Add_Click({RefreshBackupList})
+$aiTab=Tab 'AI Controls'
+$aiIntro=New-Object Windows.Forms.Label
+$aiIntro.Text='Manage documented Windows AI policies individually. Device-only controls are reported, not changed. Third-party AI apps require their own uninstall or settings workflow.'
+$aiIntro.Location='20,12';$aiIntro.Size='820,42';$aiTab.Controls.Add($aiIntro)
+$aiScan=Btn $aiTab 'Scan AI features' 20 62 180;$aiScan.Add_Click({[void](GetAIControlReport);SyncAIToggles})
+$aiApps=Btn $aiTab 'Open installed apps' 215 62 190;$aiApps.Add_Click({Start-Process 'ms-settings:appsfeatures'})
+$script:aiToggles=@{}
+$script:loadingAIToggles=$true
+$aiDefs=@(
+  @{Key='Windows Copilot (legacy policy)';Text='Disable legacy Windows Copilot policy';X=20;Y=108;W=280},
+  @{Key='Click to Do';Text='Disable Click to Do';X=320;Y=108;W=220},
+  @{Key='Recall snapshot saving';Text='Disable Recall snapshot saving';X=550;Y=108;W=270}
+)
+foreach($def in $aiDefs){
+  $cb=New-Object Windows.Forms.CheckBox
+  $cb.Text=$def.Text;$cb.Location=New-Object Drawing.Point($def.X,$def.Y);$cb.Size=New-Object Drawing.Size($def.W,30)
+  $cb.ForeColor=[Drawing.Color]::Gainsboro;$cb.BackColor=[Drawing.Color]::FromArgb(29,35,45);$aiTab.Controls.Add($cb)
+  $script:aiToggles[$def.Key]=$cb
+  $key=$def.Key
+  $cb.Add_CheckedChanged({
+    param($sender,$eventArgs)
+    if($script:loadingAIToggles){return}
+    try{
+      if(-not (ApplyAIToggle $key $sender.Checked)){
+        $script:loadingAIToggles=$true;SyncAIToggles;$script:loadingAIToggles=$false
+      }
+    }catch{
+      Log "AI toggle failed ($key): $($_.Exception.Message)"
+      [Windows.Forms.MessageBox]::Show($_.Exception.Message,'AI control failed')|Out-Null
+      $script:loadingAIToggles=$true;SyncAIToggles;$script:loadingAIToggles=$false
+    }
+  }.GetNewClosure())
+}
+$script:loadingAIToggles=$true
+SyncAIToggles
+$script:loadingAIToggles=$false
+$aiCaution=New-Object Windows.Forms.Label
+$aiCaution.Text='Important: the legacy Copilot policy is deprecated and does not reliably disable the newer Copilot app. Recall policy can delete existing snapshots. Paint and Notepad AI controls are machine-wide policies and are shown in the scan only; no elevation or machine-wide registry changes are attempted.'
+$aiCaution.Location='20,150';$aiCaution.Size='820,55';$aiTab.Controls.Add($aiCaution)
+$script:aiReportList=New-Object Windows.Forms.ListBox
+$script:aiReportList.Location='20,215';$script:aiReportList.Size='820,310';$script:aiReportList.Anchor='Top,Bottom,Left,Right';$aiTab.Controls.Add($script:aiReportList)
+[void](GetAIControlReport)
+
 $storageTab=Tab 'Storage'
 $storageIntro=New-Object Windows.Forms.Label
 $storageIntro.Text='Review fixed-drive capacity, free space, Windows-reported disk type and provider-reported health. No files are deleted.'
