@@ -129,3 +129,10 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Gaming tab provides a comparison dashboard for saved PresentMon captures. It reads valid JSONL summaries, skips malformed records, and lists game process, capture time, frame count, average FPS derived from mean frame time, P99 frame time and approximate 1% low.
 - Select exactly two captures to view the A-minus-B differences for average FPS, P99 frame time and approximate 1% low. The dashboard can open a selected original CSV when it still exists.
 - Comparisons are descriptive only. For useful results, keep the game scene, capture duration, in-game settings, Windows power plan, background load and PresentMon version consistent. Differences do not prove a setting caused a performance change. CSV files and history remain local under `%LOCALAPPDATA%\\UHD620Overdrive`.
+
+
+### Frame-pacing history and comparison
+- The Gaming tab includes a history viewer for saved PresentMon captures. It skips malformed JSONL records and shows timestamp, game process, frame count, average FPS derived from mean frame time, approximate 1% low and P99 frame time.
+- Select exactly two captures to see the descriptive differences in average FPS, approximate 1% low and P99 frame time. A selected capture's original CSV can be opened in the default application.
+- Compare like-for-like scenes and conditions: same game area, resolution, graphics settings, capture duration, power plan and PresentMon version. Foxhole battles can vary substantially with player count, server activity and background load.
+- The comparison does not attribute a change to a graphics setting and does not measure GPU utilization or temperature. Keep original CSV files if you want to re-analyze a capture later.
