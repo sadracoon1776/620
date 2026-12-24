@@ -967,7 +967,7 @@ Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshSt
   $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45)
   $dialog.ForeColor=[Drawing.Color]::Gainsboro
   $status=New-Object Windows.Forms.Label
-  $status.Text='Press Start monitoring. Samples are taken every 2.5 seconds.'
+  $script:performanceStatus.Text='Press Start monitoring. Samples are taken every 2.5 seconds.'
   $status.Location='15,15';$status.Size='650,45'
   $dialog.Controls.Add($status)
   $output=New-Object Windows.Forms.TextBox
@@ -980,12 +980,17 @@ Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshSt
   $start.Text='Start monitoring';$start.Location='15,300';$start.Size='145,35'
   $dialog.Controls.Add($start)
   $stop=New-Object Windows.Forms.Button
-  $stop.Text='Stop and save';$stop.Location='175,300';$stop.Size='145,35';$stop.Enabled=$false
+  $stop.Text='Stop and save';$stop.Location='175,300';$stop.Size='145,35';$script:performanceStopButton.Enabled=$false
   $dialog.Controls.Add($stop)
   $close=New-Object Windows.Forms.Button
   $close.Text='Close';$close.Location='530,300';$close.Size='135,35'
   $dialog.Controls.Add($close)
   $script:performanceState=$null
+  $script:performanceOutput=$output
+  $script:performanceStatus=$status
+  $script:performanceStartButton=$start
+  $script:performanceStopButton=$stop
+  $script:performanceProcessName=$name
   $script:performanceTimer=New-Object Windows.Forms.Timer
   $script:performanceTimer.Interval=2500
   $script:performanceTimer.Add_Tick({
@@ -1025,17 +1030,17 @@ Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshSt
       Add-Content -LiteralPath $state.OutputPath -Value $json -Encoding UTF8
     }catch{Log "Game monitor could not save a sample: $($_.Exception.Message)"}
     $state.LastSampleUtc=$now
-    $output.AppendText(("{0}  CPU {1,5}%  RAM {2,8} MB  processes {3}" -f $now.ToLocalTime().ToString('HH:mm:ss'),$cpuPercent,$memoryMB,$running)+[Environment]::NewLine)
+    $script:performanceOutput.AppendText(("{0}  CPU {1,5}%  RAM {2,8} MB  processes {3}" -f $now.ToLocalTime().ToString('HH:mm:ss'),$cpuPercent,$memoryMB,$running)+[Environment]::NewLine)
     $status.Text="Monitoring $($state.ProcessName) — $($state.Samples.Count) samples. CPU is normalized across $logical logical processors."
     if($running -eq 0){
       $script:performanceTimer.Stop()
-      $start.Enabled=$true;$stop.Enabled=$false
+      $script:performanceStartButton.Enabled=$true;$stop.Enabled=$false
       $status.Text="The game process exited. Recorded $($state.Samples.Count) samples."
     }
   })
   $start.Add_Click({
     $state=[pscustomobject]@{
-      ProcessName=$name
+      ProcessName=$script:performanceProcessName
       OutputPath=(Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\game-performance.jsonl')
       PreviousCpu=@{}
       LastSampleUtc=[DateTime]::UtcNow
@@ -1048,7 +1053,7 @@ Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshSt
     $start.Enabled=$false;$stop.Enabled=$true
     $status.Text="Monitoring started. Results append to $($state.OutputPath)"
     $output.AppendText("Started: $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss'))"+[Environment]::NewLine)
-    Log "Started game performance monitoring for $name."
+    Log "Started game performance monitoring for $script:performanceProcessName."
   })
   $stop.Add_Click({
     $script:performanceTimer.Stop()
@@ -1058,7 +1063,7 @@ Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshSt
       $mem=@($state.Samples|ForEach-Object {[double]$_.WorkingSetMB})
       $summary="Session summary: $($state.Samples.Count) samples; average CPU $([Math]::Round(($cpu|Measure-Object -Average).Average,1))%; peak CPU $([Math]::Round(($cpu|Measure-Object -Maximum).Maximum,1))%; average working set $([Math]::Round(($mem|Measure-Object -Average).Average,1)) MB; peak working set $([Math]::Round(($mem|Measure-Object -Maximum).Maximum,1)) MB."
       $output.AppendText($summary+[Environment]::NewLine)
-      Log "Stopped game performance monitor for $name. $summary"
+      Log "Stopped game performance monitor for $script:performanceProcessName. $summary"
     }else{$output.AppendText("Stopped. No samples were captured."+[Environment]::NewLine)}
     $start.Enabled=$true;$stop.Enabled=$false
     $status.Text='Monitoring stopped. Session data is saved locally when samples were captured.'
