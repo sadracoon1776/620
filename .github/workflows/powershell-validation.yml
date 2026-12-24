@@ -62,7 +62,9 @@ jobs:
             'function ShowGamePerformanceMonitor',
             'function GetGamePerformanceSessions',
             'function ShowGamePerformanceHistory',
-            'function ShowGameOptimizationAdvisor'
+            'function ShowGameOptimizationAdvisor',
+            'function GetLiveSystemSnapshot',
+            'function UpdateLiveSystemMonitor'
           )
           foreach ($item in $required) {
             if (-not $source.Contains($item)) {
