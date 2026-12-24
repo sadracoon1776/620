@@ -78,6 +78,7 @@ jobs:
             'function ShowFramePacingAnalyzer',
             'function GetFramePacingHistory',
             'function ShowFramePacingComparison',
+            'CaptureLabel=$captureLabel',
             "`$gFrameCapture=Btn `$gaming",
             "`$gFrameHistory=Btn `$gaming",
             'function GetDeviceDriverReport',
