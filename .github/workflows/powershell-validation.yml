@@ -80,7 +80,7 @@ jobs:
             'function ShowFramePacingComparison',
             "'Windows tips'=@{Path=",
             "'Suggested app installs'=@{Path=",
-            "'Settings suggestions'=@{Path=
+            "'Settings suggestions'=@{Path=",
             'CaptureLabel=$captureLabel',
             "`$gFrameCapture=Btn `$gaming",
             "`$gFrameHistory=Btn `$gaming",
