@@ -73,6 +73,7 @@ jobs:
             'function RefreshGamingSessionPlans',
             'function StartGamingSession',
             'function RestoreGamingSession',
+            'function LoadFoxholeOptimizationProfile',
             'function GetDeviceDriverReport',
             'function RefreshDeviceDriverReport',
             'function OpenDeviceManager',
