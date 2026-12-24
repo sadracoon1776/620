@@ -130,6 +130,46 @@ function UpdateStorageHealthReport {
   }
 }
 
+function OpenMaintenancePage([string]$uri,[string]$label) {
+  try{
+    Start-Process -FilePath $uri -ErrorAction Stop
+    Log "Opened Windows maintenance page: $label"
+  }catch{
+    Log "Could not open $label - $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show("Could not open $label." + [Environment]::NewLine + $_.Exception.Message,'Maintenance center')|Out-Null
+  }
+}
+function StartMaintenanceCheck([ValidateSet('SFC Verify','DISM Check','DISM Scan')][string]$check) {
+  $commands=@{
+    'SFC Verify'='sfc.exe /verifyonly'
+    'DISM Check'='DISM.exe /Online /Cleanup-Image /CheckHealth'
+    'DISM Scan'='DISM.exe /Online /Cleanup-Image /ScanHealth'
+  }
+  $command=$commands[$check]
+  $answer=[Windows.Forms.MessageBox]::Show("This opens an elevated Command Prompt to run:" + [Environment]::NewLine + [Environment]::NewLine + $command + [Environment]::NewLine + [Environment]::NewLine + 'This check does not intentionally repair or replace files. It may take several minutes. Review the output in the separate window. Continue?','Confirm system check',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+  try{
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/k',$command) -Verb RunAs -ErrorAction Stop|Out-Null
+    Log "Started user-approved maintenance check: $command"
+  }catch{
+    Log "Maintenance check did not start ($command): $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show("The check did not start." + [Environment]::NewLine + $_.Exception.Message,'Maintenance center')|Out-Null
+  }
+}
+function OpenDiskCleanup {
+  try{
+    $cleaner=Get-Command cleanmgr.exe -ErrorAction SilentlyContinue
+    if(-not $cleaner){throw 'Disk Cleanup (cleanmgr.exe) was not found on this Windows installation.'}
+    $answer=[Windows.Forms.MessageBox]::Show('Disk Cleanup will open separately. Review every category and its description before selecting anything; do not remove items you do not understand. Continue?','Open Disk Cleanup',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    Start-Process -FilePath $cleaner.Source -ErrorAction Stop|Out-Null
+    Log 'Opened Disk Cleanup for manual review; no cleanup was initiated by this app.'
+  }catch{
+    Log "Disk Cleanup unavailable: $($_.Exception.Message)"
+    [Windows.Forms.MessageBox]::Show($_.Exception.Message,'Disk Cleanup')|Out-Null
+  }
+}
+
 function GetGraphicsCompatibility {
   $adapter=Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue|Where-Object {$_.Name -match 'Intel|UHD'}|Select-Object -First 1
   if(-not $adapter){return [pscustomobject]@{Detected=$false;Summary='No Intel/UHD graphics adapter was identified by Windows.';Recommendations=@('Refresh the driver inventory after checking Device Manager.','Do not install a driver package unless it matches the exact computer model and Windows version.');Driver=$null}}
@@ -1392,7 +1432,52 @@ $script:storageOutput.Font=New-Object Drawing.Font('Consolas',9)
 $script:storageOutput.Location='20,115';$script:storageOutput.Size='820,430';$script:storageOutput.Anchor='Top,Bottom,Left,Right';$storageTab.Controls.Add($script:storageOutput)
 UpdateStorageHealthReport
 
-$processTab=Tab 'Processes'
+$maintenanceTab=Tab 'Maintenance'
+$maintenanceIntro=New-Object Windows.Forms.Label
+$maintenanceIntro.Text='Shortcuts to built-in Windows maintenance tools. Checks open in separate windows; nothing runs automatically at startup.'
+$maintenanceIntro.Location='20,12';$maintenanceIntro.Size='820,42';$maintenanceTab.Controls.Add($maintenanceIntro)
+$storageSettings=Btn $maintenanceTab 'Windows Storage settings' 20 70 230
+$storageSettings.Add_Click({OpenMaintenancePage 'ms-settings:storagesense' 'Storage settings'})
+$windowsUpdate=Btn $maintenanceTab 'Windows Update settings' 270 70 230
+$windowsUpdate.Add_Click({OpenMaintenancePage 'ms-settings:windowsupdate' 'Windows Update'})
+$diskCleanup=Btn $maintenanceTab 'Open Disk Cleanup' 520 70 200
+$diskCleanup.Add_Click({OpenDiskCleanup})
+$maintenanceNote=New-Object Windows.Forms.Label
+$maintenanceNote.Text='Integrity checks (read-only): SFC VerifyOnly checks protected system files without repairing them. DISM CheckHealth checks whether component-store corruption has already been flagged. DISM ScanHealth performs a deeper scan and can take time.'
+$maintenanceNote.Location='20,135';$maintenanceNote.Size='810,65';$maintenanceTab.Controls.Add($maintenanceNote)
+$sfcVerify=Btn $maintenanceTab 'Run SFC verify-only' 20 220 220
+$sfcVerify.Add_Click({StartMaintenanceCheck 'SFC Verify'})
+$dismCheck=Btn $maintenanceTab 'DISM CheckHealth' 260 220 220
+$dismCheck.Add_Click({StartMaintenanceCheck 'DISM Check'})
+$dismScan=Btn $maintenanceTab 'DISM ScanHealth' 500 220 220
+$dismScan.Add_Click({StartMaintenanceCheck 'DISM Scan'})
+$maintenanceSafety=New-Object Windows.Forms.Label
+$maintenanceSafety.Text='Each command asks for confirmation and requests elevation in a separate Command Prompt. These buttons do not run SFC /scannow, DISM /RestoreHealth, driver cleanup, registry cleaning, or automatic deletion. Read the output; close the command window when finished.'
+$maintenanceSafety.Location='20,285';$maintenanceSafety.Size='810,85';$maintenanceTab.Controls.Add($maintenanceSafety)
+
+$maintenanceTab=Tab 'Maintenance'
+$maintenanceIntro=New-Object Windows.Forms.Label
+$maintenanceIntro.Text='Shortcuts to built-in Windows maintenance tools. Checks open in separate windows; nothing runs automatically at startup.'
+$maintenanceIntro.Location='20,12';$maintenanceIntro.Size='820,42';$maintenanceTab.Controls.Add($maintenanceIntro)
+$storageSettings=Btn $maintenanceTab 'Windows Storage settings' 20 70 230
+$storageSettings.Add_Click({OpenMaintenancePage 'ms-settings:storagesense' 'Storage settings'})
+$windowsUpdate=Btn $maintenanceTab 'Windows Update settings' 270 70 230
+$windowsUpdate.Add_Click({OpenMaintenancePage 'ms-settings:windowsupdate' 'Windows Update'})
+$diskCleanup=Btn $maintenanceTab 'Open Disk Cleanup' 520 70 200
+$diskCleanup.Add_Click({OpenDiskCleanup})
+$maintenanceNote=New-Object Windows.Forms.Label
+$maintenanceNote.Text='Integrity checks (read-only): SFC VerifyOnly checks protected system files without repairing them. DISM CheckHealth checks whether component-store corruption has already been flagged. DISM ScanHealth performs a deeper scan and can take time.'
+$maintenanceNote.Location='20,135';$maintenanceNote.Size='810,65';$maintenanceTab.Controls.Add($maintenanceNote)
+$sfcVerify=Btn $maintenanceTab 'Run SFC verify-only' 20 220 220
+$sfcVerify.Add_Click({StartMaintenanceCheck 'SFC Verify'})
+$dismCheck=Btn $maintenanceTab 'DISM CheckHealth' 260 220 220
+$dismCheck.Add_Click({StartMaintenanceCheck 'DISM Check'})
+$dismScan=Btn $maintenanceTab 'DISM ScanHealth' 500 220 220
+$dismScan.Add_Click({StartMaintenanceCheck 'DISM Scan'})
+$maintenanceSafety=New-Object Windows.Forms.Label
+$maintenanceSafety.Text='Each command asks for confirmation and requests elevation in a separate Command Prompt. These buttons do not run SFC /scannow, DISM /RestoreHealth, driver cleanup, registry cleaning, or automatic deletion. Read the output; close the command window when finished.'
+$maintenanceSafety.Location='20,285';$maintenanceSafety.Size='810,85';$maintenanceTab.Controls.Add($maintenanceSafety)
+
 $processIntro=New-Object Windows.Forms.Label;$processIntro.Text='Inspect running processes, RAM use, CPU time, publisher and executable path. This tab is read-only; close applications normally. System and service processes are protected.';$processIntro.Location='20,15';$processIntro.Size='820,45';$processTab.Controls.Add($processIntro)
 $processAnalyze=Btn $processTab 'Open process analyzer' 20 75 230;$processAnalyze.Add_Click({ShowProcessResourceAnalyzer})
 $processNote=New-Object Windows.Forms.Label;$processNote.Text='RAM is a point-in-time working-set estimate. CPU seconds are cumulative since process start, not a live CPU percentage or proof of a bottleneck.';$processNote.Location='20,125';$processNote.Size='820,42';$processTab.Controls.Add($processNote)
