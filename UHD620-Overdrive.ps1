@@ -1,3 +1,4 @@
+# CI parse validation trigger.
 # UHD 620 Overdrive - initial PowerShell Windows Forms MVP
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:LOCALAPPDATA 'UHD620Overdrive'
