@@ -873,6 +873,8 @@ function Optimize {
   $answer=[Windows.Forms.MessageBox]::Show($msg,'Review full optimization',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
   if($answer -ne [Windows.Forms.DialogResult]::Yes){Log 'Optimization cancelled.';return}
   foreach($i in $items){SetDwordReversible $i.Path $i.Name $i.Value}
+  SyncPrivacyToggles
+  [void](ScanPrivacyFeatures)
   Log 'Initial safe optimization completed; sign-out or restart may be required.'
   RefreshBackupList
   [Windows.Forms.MessageBox]::Show('Selected settings applied. Backups and logs are in ' + $Root,'UHD 620 Overdrive') | Out-Null
