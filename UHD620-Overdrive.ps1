@@ -1029,7 +1029,9 @@ function ShowFramePacingAnalyzer {
   $intro=New-Object Windows.Forms.Label;$intro.Text='PresentMon captures per-frame timing for 60 seconds. Keep the game running and play normally.';$intro.Location='15,12';$intro.Size='710,42';$dialog.Controls.Add($intro)
   $pathBox=New-Object Windows.Forms.TextBox;$pathBox.Location='15,75';$pathBox.Size='560,25';$pathBox.Anchor='Top,Left,Right';$dialog.Controls.Add($pathBox)
   $browse=New-Object Windows.Forms.Button;$browse.Text='Browse PresentMon...';$browse.Location='590,72';$browse.Size='135,30';$browse.Anchor='Top,Right';$dialog.Controls.Add($browse)
-  $labelCaption=New-Object Windows.Forms.Label;$labelCaption.Text='Capture label (optional — e.g. 720p Low — frontline):';$labelCaption.Location='15,108';$labelCaption.Size='350,22';$dialog.Controls.Add($labelCaption)\n  $labelBox=New-Object Windows.Forms.TextBox;$labelBox.Location='365,105';$labelBox.Size='360,25';$labelBox.Anchor='Top,Left,Right';$dialog.Controls.Add($labelBox)\n  $output=New-Object Windows.Forms.TextBox;$output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical';$output.Font=New-Object Drawing.Font('Consolas',9);$output.Location='15,140';$output.Size='710,225';$output.Anchor='Top,Bottom,Left,Right';$dialog.Controls.Add($output)
+  $labelCaption=New-Object Windows.Forms.Label;$labelCaption.Text='Capture label (optional — e.g. 720p Low — frontline):';$labelCaption.Location='15,108';$labelCaption.Size='350,22';$dialog.Controls.Add($labelCaption)
+  $labelBox=New-Object Windows.Forms.TextBox;$labelBox.Location='365,105';$labelBox.Size='360,25';$labelBox.Anchor='Top,Left,Right';$dialog.Controls.Add($labelBox)
+  $output=New-Object Windows.Forms.TextBox;$output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical';$output.Font=New-Object Drawing.Font('Consolas',9);$output.Location='15,140';$output.Size='710,225';$output.Anchor='Top,Bottom,Left,Right';$dialog.Controls.Add($output)
   $status=New-Object Windows.Forms.Label;$status.Text='Select PresentMon.exe, then start a capture.';$status.Location='15,375';$status.Size='710,25';$status.Anchor='Bottom,Left,Right';$dialog.Controls.Add($status)
   $capture=New-Object Windows.Forms.Button;$capture.Text='Capture 60 seconds';$capture.Location='15,410';$capture.Size='180,32';$capture.Anchor='Bottom,Left';$dialog.Controls.Add($capture)
   $close=New-Object Windows.Forms.Button;$close.Text='Close';$close.Location='605,410';$close.Size='120,32';$close.Anchor='Bottom,Right';$dialog.Controls.Add($close)
@@ -1043,7 +1045,8 @@ function ShowFramePacingAnalyzer {
     if(-not(Test-Path -LiteralPath $exe -PathType Leaf) -or [IO.Path]::GetFileName($exe) -ine 'PresentMon.exe'){[Windows.Forms.MessageBox]::Show('Select the official PresentMon.exe file.','Frame pacing analyzer')|Out-Null;return}
     if(@(Get-Process -Name $name -ErrorAction SilentlyContinue).Count -eq 0){[Windows.Forms.MessageBox]::Show('The selected game is not running. Start it first.','Frame pacing analyzer')|Out-Null;return}
     $folder=Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\FramePacing';New-Item -ItemType Directory -Path $folder -Force|Out-Null
-    $captureLabel=$labelBox.Text.Trim()\n    $csv=Join-Path $folder ($name+'-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.csv')
+    $captureLabel=$labelBox.Text.Trim()
+    $csv=Join-Path $folder ($name+'-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.csv')
     $argsText='-process_name "'+$name+'.exe" -output_file "'+$csv+'" -timed 60 -terminate_after_timed -no_console_stats'
     try{
       $info=New-Object Diagnostics.ProcessStartInfo;$info.FileName=$exe;$info.Arguments=$argsText;$info.WorkingDirectory=(Split-Path -Parent $exe);$info.UseShellExecute=$true
@@ -1099,7 +1102,8 @@ function ShowFramePacingComparison {
   foreach($record in $records){
     $stamp=$record.TimestampUtc
     try{$stamp=([DateTime]::Parse($record.TimestampUtc).ToLocalTime()).ToString('yyyy-MM-dd HH:mm:ss')}catch{}
-    $captureName=if($record.CaptureLabel){$record.CaptureLabel}else{'(unlabelled)'}\n    $label='{0} | {1} | {2} | {3} FPS | P99 {4} ms | 1% low {5} | {6} frames' -f $stamp,$record.ProcessName,$captureName,$record.AverageFpsFromFrameTime,$record.P99FrameTimeMs,$record.Approx1PercentLowFps,$record.Frames
+    $captureName=if($record.CaptureLabel){$record.CaptureLabel}else{'(unlabelled)'}
+    $label='{0} | {1} | {2} | {3} FPS | P99 {4} ms | 1% low {5} | {6} frames' -f $stamp,$record.ProcessName,$captureName,$record.AverageFpsFromFrameTime,$record.P99FrameTimeMs,$record.Approx1PercentLowFps,$record.Frames
     [void]$list.Items.Add($label)
   }
   $detail=New-Object Windows.Forms.TextBox
@@ -1156,7 +1160,8 @@ function ShowFramePacingComparison {
     foreach($record in $updated){
       $stamp=$record.TimestampUtc
       try{$stamp=([DateTime]::Parse($record.TimestampUtc).ToLocalTime()).ToString('yyyy-MM-dd HH:mm:ss')}catch{}
-      $captureName=if($record.CaptureLabel){$record.CaptureLabel}else{'(unlabelled)'}\n      [void]$list.Items.Add(('{0} | {1} | {2} | {3} FPS | P99 {4} ms | 1% low {5} | {6} frames' -f $stamp,$record.ProcessName,$captureName,$record.AverageFpsFromFrameTime,$record.P99FrameTimeMs,$record.Approx1PercentLowFps,$record.Frames))
+      $captureName=if($record.CaptureLabel){$record.CaptureLabel}else{'(unlabelled)'}
+      [void]$list.Items.Add(('{0} | {1} | {2} | {3} FPS | P99 {4} ms | 1% low {5} | {6} frames' -f $stamp,$record.ProcessName,$captureName,$record.AverageFpsFromFrameTime,$record.P99FrameTimeMs,$record.Approx1PercentLowFps,$record.Frames))
     }
     $detail.Clear()
   })
