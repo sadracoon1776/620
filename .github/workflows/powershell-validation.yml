@@ -61,7 +61,8 @@ jobs:
             'function ShowDetectedGamesDialog',
             'function ShowGamePerformanceMonitor',
             'function GetGamePerformanceSessions',
-            'function ShowGamePerformanceHistory'
+            'function ShowGamePerformanceHistory',
+            'function ShowGameOptimizationAdvisor'
           )
           foreach ($item in $required) {
             if (-not $source.Contains($item)) {
