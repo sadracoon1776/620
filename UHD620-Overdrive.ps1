@@ -892,10 +892,10 @@ function GetAIControlReport {
     @{Feature='Windows Copilot (legacy policy)';Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot';Name='TurnOffWindowsCopilot';Scope='User';Detail='Legacy policy is deprecated and does not reliably control the newer Copilot app experience.'},
     @{Feature='Click to Do';Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsAI';Name='DisableClickToDo';Scope='User';Detail='Windows AI policy; availability depends on Windows 11 build and supported feature rollout.'},
     @{Feature='Recall snapshot saving';Path='HKCU:\Software\Policies\Microsoft\Windows\WindowsAI';Name='DisableAIDataAnalysis';Scope='User';Detail='Disables saving snapshots for Recall. Applying this policy can delete snapshots already saved by Recall.'},
-    @{Feature='Paint Cocreator';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableCocreator';Scope='Device';Detail='Device-level policy. This app reports it but does not change machine-wide policy.'},
+    @{Feature='Paint Cocreator';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableCocreator';Scope='Device';Detail='Device-level policy. Requires supported Windows editions/builds and administrator permission to change.'},
     @{Feature='Paint Generative Fill';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableGenerativeFill';Scope='Device';Detail='Device-level policy. This app reports it but does not change machine-wide policy.'},
     @{Feature='Paint Image Creator';Path='HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Paint';Name='DisableImageCreator';Scope='Device';Detail='Device-level policy. This app reports it but does not change machine-wide policy.'},
-    @{Feature='Notepad AI';Path='HKLM:\Software\Policies\WindowsNotepad';Name='DisableAIFeatures';Scope='Device';Detail='Machine-wide Notepad policy; this app reports it but does not change machine-wide policy.'}
+    @{Feature='Notepad AI';Path='HKLM:\Software\Policies\WindowsNotepad';Name='DisableAIFeatures';Scope='Device';Detail='Machine-wide Notepad policy. Requires Windows 11, a supported Notepad version and administrator permission to change.'}
   )
   foreach($item in $definitions){
     $raw=GetRegistrySettingStatus $item.Path $item.Name
@@ -1857,7 +1857,7 @@ $rb=Btn $privacy 'Restore selected backup' 20 455 220;$rb.Add_Click({RestoreSele
 $rf=Btn $privacy 'Refresh backups' 255 455 180;$rf.Add_Click({RefreshBackupList})
 $aiTab=Tab 'AI Controls'
 $aiIntro=New-Object Windows.Forms.Label
-$aiIntro.Text='Manage documented Windows AI policies individually. Device-only controls are reported, not changed. Third-party AI apps require their own uninstall or settings workflow.'
+$aiIntro.Text='Manage documented Windows AI policies individually. Paint and Notepad system-wide controls require running this app as administrator. Third-party AI apps require their own settings or uninstall workflow.'
 $aiIntro.Location='20,12';$aiIntro.Size='820,42';$aiTab.Controls.Add($aiIntro)
 $aiScan=Btn $aiTab 'Scan AI features' 20 62 180;$aiScan.Add_Click({[void](GetAIControlReport);SyncAIToggles})
 $aiApps=Btn $aiTab 'Open installed apps' 215 62 190;$aiApps.Add_Click({Start-Process 'ms-settings:appsfeatures'})
@@ -1896,7 +1896,7 @@ $script:loadingAIToggles=$true
 SyncAIToggles
 $script:loadingAIToggles=$false
 $aiCaution=New-Object Windows.Forms.Label
-$aiCaution.Text='Important: the legacy Copilot policy is deprecated and does not reliably disable the newer Copilot app. Recall policy can delete existing snapshots. Paint and Notepad AI controls are machine-wide policies and are shown in the scan only; no elevation or machine-wide registry changes are attempted.'
+$aiCaution.Text='Important: the legacy Copilot policy is deprecated and does not reliably disable the newer Copilot app. Recall policy can delete existing snapshots. Paint AI controls use machine-wide Windows policies on supported editions/builds; Notepad AI uses a machine-wide policy on supported Windows 11/Notepad versions. Run the app as administrator to change these settings. Changes are backed up and can be restored from the Privacy & AI backup list.'
 $aiCaution.Location='20,220';$aiCaution.Size='820,58';$aiTab.Controls.Add($aiCaution)
 $script:aiReportList=New-Object Windows.Forms.ListBox
 $script:aiReportList.Location='20,290';$script:aiReportList.Size='820,235';$script:aiReportList.Anchor='Top,Bottom,Left,Right';$aiTab.Controls.Add($script:aiReportList)
