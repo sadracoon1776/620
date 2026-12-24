@@ -278,6 +278,60 @@ function RestoreSelectedBackup {
 }
 
 
+function GetProcessSafetyClass([string]$name,[string]$path,[int]$processId,[int]$sessionId) {
+  $n=$name.ToLowerInvariant();$p=([string]$path).ToLowerInvariant()
+  if($processId -le 4 -or $n -in @('system','registry','secure system','memory compression','idle')){return [pscustomobject]@{Class='Protected system';Guidance='Do not close';CanClose=$false}}
+  if($p -match '\\windows\\(system32|syswow64|winsxs)\\' -or $n -in @('csrss','wininit','winlogon','services','lsass','smss','svchost','dwm','fontdrvhost','sihost','explorer','audiodg','spoolsv')){return [pscustomobject]@{Class='Windows component';Guidance='Keep running; do not terminate';CanClose=$false}}
+  if($sessionId -eq 0){return [pscustomobject]@{Class='Background / service session';Guidance='Do not close from this tool; identify its owner first';CanClose=$false}}
+  if($p -match '\\program files( \(x86\))?\\|\\users\\'){return [pscustomobject]@{Class='User application';Guidance='Close normally from the application when you recognize it';CanClose=$true}}
+  return [pscustomobject]@{Class='Unverified process';Guidance='Identify publisher and purpose before closing';CanClose=$false}
+}
+function GetProcessResourceSnapshot {
+  $items=New-Object System.Collections.Generic.List[object]
+  foreach($proc in @(Get-Process -ErrorAction SilentlyContinue)){
+    try{
+      $path='';$company='';$product='';$fileVersion=''
+      try{$path=$proc.Path;if($path -and (Test-Path -LiteralPath $path -PathType Leaf)){$vi=(Get-Item -LiteralPath $path -ErrorAction Stop).VersionInfo;$company=[string]$vi.CompanyName;$product=[string]$vi.ProductName;$fileVersion=[string]$vi.FileVersion}}catch{}
+      $cpuSeconds=$null;try{if($proc.CPU -ge 0){$cpuSeconds=[Math]::Round([double]$proc.CPU,1)}}catch{}
+      $workingSetMB=[Math]::Round($proc.WorkingSet64/1MB,1)
+      $privateMB=$null;try{$privateMB=[Math]::Round($proc.PrivateMemorySize64/1MB,1)}catch{}
+      $classification=GetProcessSafetyClass -name $proc.ProcessName -path $path -processId $proc.Id -sessionId $proc.SessionId
+      $items.Add([pscustomobject]@{Name=$proc.ProcessName;PID=$proc.Id;SessionId=$proc.SessionId;WorkingSetMB=$workingSetMB;PrivateMemoryMB=$privateMB;TotalCpuSeconds=$cpuSeconds;Threads=$proc.Threads.Count;Handles=$proc.HandleCount;Company=$company;Product=$product;Version=$fileVersion;Path=$path;Class=$classification.Class;Guidance=$classification.Guidance;CanCloseNormally=$classification.CanClose})
+    }catch{}
+  }
+  return @($items.ToArray()|Sort-Object WorkingSetMB -Descending)
+}
+function ShowProcessResourceAnalyzer {
+  $dialog=New-Object Windows.Forms.Form;$dialog.Text='Background process analyzer — read-only'
+  $dialog.Size=New-Object Drawing.Size(1040,650);$dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45);$dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $intro=New-Object Windows.Forms.Label
+  $intro.Text='Sorted by working-set RAM. CPU seconds are lifetime totals, not live CPU percentage. Protected Windows/service processes are never offered for termination.'
+  $intro.Location='15,12';$intro.Size='990,40';$dialog.Controls.Add($intro)
+  $refresh=New-Object Windows.Forms.Button;$refresh.Text='Refresh process list';$refresh.Location='15,58';$refresh.Size='180,32';$dialog.Controls.Add($refresh)
+  $list=New-Object Windows.Forms.ListView;$list.Location='15,100';$list.Size='990,430';$list.View='Details';$list.FullRowSelect=$true;$list.GridLines=$true;$list.Anchor='Top,Bottom,Left,Right'
+  foreach($col in @(@('Process',125),@('PID',60),@('RAM MB',80),@('Private MB',85),@('CPU sec total',95),@('Threads',65),@('Class',145),@('Guidance',300))){[void]$list.Columns.Add($col[0],[int]$col[1])}
+  $dialog.Controls.Add($list)
+  $detail=New-Object Windows.Forms.TextBox;$detail.Location='15,540';$detail.Size='990,45';$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.Anchor='Bottom,Left,Right';$dialog.Controls.Add($detail)
+  $close=New-Object Windows.Forms.Button;$close.Text='Close';$close.Location='870,590';$close.Size='135,32';$close.Anchor='Bottom,Right';$dialog.Controls.Add($close)
+  $load={
+    $list.BeginUpdate();$list.Items.Clear()
+    foreach($item in @(GetProcessResourceSnapshot)){
+      $cpu=if($null -ne $item.TotalCpuSeconds){[string]$item.TotalCpuSeconds}else{'N/A'}
+      $priv=if($null -ne $item.PrivateMemoryMB){[string]$item.PrivateMemoryMB}else{'N/A'}
+      $row=New-Object Windows.Forms.ListViewItem([string]$item.Name)
+      foreach($v in @([string]$item.PID,[string]$item.WorkingSetMB,$priv,$cpu,[string]$item.Threads,[string]$item.Class,[string]$item.Guidance)){[void]$row.SubItems.Add($v)}
+      $row.Tag=$item
+      if(-not $item.CanCloseNormally){$row.ForeColor=[Drawing.Color]::DarkGray}
+      [void]$list.Items.Add($row)
+    }
+    $list.EndUpdate()
+  }
+  $refresh.Add_Click($load)
+  $list.Add_SelectedIndexChanged({if($list.SelectedItems.Count -gt 0){$v=$list.SelectedItems[0].Tag;$nl=[Environment]::NewLine;$detail.Text=('Publisher: '+$v.Company+' | Product: '+$v.Product+' | Version: '+$v.Version+$nl+'Path: '+$v.Path+$nl+'Session: '+$v.SessionId+' | Handles: '+$v.Handles+' | Private memory: '+$v.PrivateMemoryMB+' MB')}})
+  $close.Add_Click({$dialog.Close()});&$load;[void]$dialog.ShowDialog($f)
+}
+
 function GetStartupEntries {
   $items=New-Object System.Collections.Generic.List[object]
   $userRun='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -1265,6 +1319,11 @@ $script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Locatio
 $script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,335';$script:backupList.Size='800,85';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
 $rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
 $rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
+$processTab=Tab 'Processes'
+$processIntro=New-Object Windows.Forms.Label;$processIntro.Text='Inspect running processes, RAM use, CPU time, publisher and executable path. This tab is read-only; close applications normally. System and service processes are protected.';$processIntro.Location='20,15';$processIntro.Size='820,45';$processTab.Controls.Add($processIntro)
+$processAnalyze=Btn $processTab 'Open process analyzer' 20 75 230;$processAnalyze.Add_Click({ShowProcessResourceAnalyzer})
+$processNote=New-Object Windows.Forms.Label;$processNote.Text='RAM is a point-in-time working-set estimate. CPU seconds are cumulative since process start, not a live CPU percentage or proof of a bottleneck.';$processNote.Location='20,125';$processNote.Size='820,42';$processTab.Controls.Add($processNote)
+
 $startup=Tab 'Startup'
 $stIntro=New-Object Windows.Forms.Label;$stIntro.Text='Review apps configured to launch at sign-in. Disable/restore applies only to current-user Run entries; machine-wide and Startup-folder items are view-only.';$stIntro.Location='20,12';$stIntro.Size='820,42';$startup.Controls.Add($stIntro)
 $stAnalyze=Btn $startup 'Analyze startup impact' 225 60 220;$stAnalyze.Add_Click({ShowStartupImpactAnalyzer})
