@@ -635,6 +635,7 @@ function UseDetectedGame {
 }
 function ShowDetectedGamesDialog {
   $dialog=New-Object Windows.Forms.Form
+  $script:detectedDialog=$dialog
   $dialog.Text='Detect running games / applications'
   $dialog.Size=New-Object Drawing.Size(760,440)
   $dialog.StartPosition='CenterParent'
@@ -660,9 +661,9 @@ function ShowDetectedGamesDialog {
   $close.Text='Close';$close.Location='575,355';$close.Size='150,35'
   $dialog.Controls.Add($close)
   $refresh.Add_Click({RefreshDetectedGames})
-  $use.Add_Click({UseDetectedGame;$dialog.Close()})
+  $use.Add_Click({UseDetectedGame;$script:detectedDialog.Close()})
   $dialog.Add_Shown({RefreshDetectedGames})
-  $close.Add_Click({$dialog.Close()})
+  $close.Add_Click({$script:detectedDialog.Close()})
   [void]$dialog.ShowDialog($f)
 }
 function ShowGameGraphicsGuide {
@@ -926,7 +927,7 @@ $gload=Btn $gaming 'Load selected' 465 290 180;$gload.Add_Click({[void](SelectGa
 $gdel=Btn $gaming 'Delete selected' 465 335 180;$gdel.Add_Click({DeleteGameProfile})
 $grefresh=Btn $gaming 'Refresh profiles / process' 465 380 210;$grefresh.Add_Click({RefreshGameProfiles;RefreshGameProcessStatus})
 $script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,438';$script:gameProfileStatus.Size='800,22';$gaming.Controls.Add($script:gameProfileStatus)
-$gn=New-Object Windows.Forms.Label;$gn.Text='Detection lists visible app windows, not verified games. Select the correct process manually. Graphics settings remain recommendations; no game files are edited.';$gn.Location='20,475';$gn.Size='820,45';$gaming.Controls.Add($gn)
+$gn=New-Object Windows.Forms.Label;$gn.Text='Detection lists visible app windows, not verified games. Select the correct process manually. Graphics settings remain recommendations; no game files are edited.';$gn.Location='20,462';$gn.Size='820,35';$gaming.Controls.Add($gn)
 $script:gamePriorityRecovery=@{}
 $script:gameProfiles=@()
 $script:detectedGameCandidates=@()
