@@ -29,6 +29,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 10. Storage — inspect fixed-volume capacity/free space, Windows-reported disk details, provider-reported physical-disk health, and safe cleanup guidance.
 11. Maintenance — launch built-in Windows Storage, Windows Update and Disk Cleanup tools, plus confirmed read-only SFC/DISM integrity checks.
 12. Driver & Device — inspect Plug-and-Play device status and Windows-reported driver provider/version/date/INF/signature; open Device Manager and Windows Update without installing drivers.
+13. Gaming Session — start a reversible session using the current or another installed Windows power plan; restore the saved original plan when finished or recover it after an unexpected app exit.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -48,6 +49,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Storage tab reports fixed-volume capacity and free space, flags low-space volumes, and displays Windows storage-provider media/health details when available. Cleanup advice points to built-in Windows controls and manual review; the app never deletes files.
 - The Maintenance tab opens Windows Storage and Windows Update settings, and launches Disk Cleanup only for manual review. Confirmed SFC `/verifyonly`, DISM `/CheckHealth`, and DISM `/ScanHealth` checks run in a separate elevated Command Prompt; the app does not run repair commands or delete files.
 - The Driver & Device tab reads Windows Plug-and-Play and signed-driver inventories, highlights reported device problem codes, and provides links to Device Manager and Windows Update. It does not decide that a driver is outdated based on date alone and never downloads, installs, removes or modifies drivers.
+- Gaming Session can optionally switch to an already-installed Windows power plan after confirmation. It writes a dedicated recovery record before changing the plan, verifies activation and restoration, and offers recovery after an unexpected app exit. It does not close processes, change security settings, alter clocks/voltage, or automatically modify game settings. High-performance plans may increase heat, fan noise and battery drain.
 - Disabled per-user startup entries are saved as JSON recovery records under `%LOCALAPPDATA%\UHD620Overdrive\DisabledStartup` and can be re-enabled from the app.
 - The Scheduled Tasks tab lists scheduled tasks and protects tasks under Microsoft paths or with Microsoft authors. It only disables non-Microsoft third-party/custom tasks after confirmation, saving the prior enabled state first.
 - Task recovery records are stored under `%LOCALAPPDATA%\UHD620Overdrive\TaskRecovery`; restoring re-enables the existing task and never recreates or edits its definition.
