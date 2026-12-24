@@ -49,7 +49,9 @@ jobs:
             'function RestoreSelectedTask',
             'function RestorePowerPlan',
             'function RunBenchmark',
-            'function SaveBenchmarkBaseline'
+            'function SaveBenchmarkBaseline',
+            'function SaveGameProfile',
+            'function RestoreGamePriorities'
           )
           foreach ($item in $required) {
             if (-not $source.Contains($item)) {
