@@ -52,6 +52,12 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - High-performance plans can increase heat, fan noise, and battery use; this is especially relevant on a thin laptop.
 - If the original plan is removed outside this tool, restore cannot recreate it.
 
+### Synthetic benchmark
+- The Diagnose tab includes a short CPU arithmetic test and a small memory-copy throughput test.
+- Results are saved locally to `benchmark-history.jsonl`; the user can explicitly save a comparison baseline to `benchmark-baseline.json`.
+- Comparisons report relative throughput changes against that saved run. Repeat tests under similar power, temperature, and background-load conditions for more useful comparisons.
+- These are lightweight PowerShell synthetic tests, not game/FPS, GPU, storage, thermal, or professional hardware benchmarks. They are not stress tests and should not be treated as proof that a game will gain a particular frame rate.
+
 ## Automated validation
 - GitHub Actions runs on Windows and parses `UHD620-Overdrive.ps1` for PowerShell syntax errors on relevant pushes and pull requests.
 - The workflow also checks for key recovery functions and guards against selected destructive service, task, and process commands.
