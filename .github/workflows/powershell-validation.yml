@@ -63,9 +63,8 @@ jobs:
             'function GetGamePerformanceSessions',
             'function ShowGamePerformanceHistory',
             'function ShowGameOptimizationAdvisor',
-            'function GetLiveSystemSnapshot',
-            'function UpdateLiveMonitor',
-            'function SetLiveMonitorRunning',
+            'function GetStartupImpactAnalysis',
+            'function ShowStartupImpactAnalyzer',
             'function GetLiveSystemSnapshot',
             'function UpdateLiveSystemMonitor'
           )
