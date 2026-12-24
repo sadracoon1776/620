@@ -53,7 +53,8 @@ jobs:
             'function SaveGameProfile',
             'function RestoreGamePriorities',
             'function GetGraphicsCompatibility',
-            'function RefreshGraphicsCompatibility'
+            'function RefreshGraphicsCompatibility',
+            'function ShowGameGraphicsGuide'
           )
           foreach ($item in $required) {
             if (-not $source.Contains($item)) {
