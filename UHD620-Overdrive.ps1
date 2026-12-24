@@ -955,132 +955,40 @@ $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({Expor
 $f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
-){
-    [Windows.Forms.MessageBox]::Show('Enter a game process name or select one using Detect running apps.','Performance monitor')|Out-Null
-    return
-  }
-  $dialog=New-Object Windows.Forms.Form
-  $script:performanceDialog=$dialog
-  $dialog.Text="Game performance monitor — $name"
-  $dialog.Size=New-Object Drawing.Size(700,390)
-  $dialog.StartPosition='CenterParent'
-  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45)
-  $dialog.ForeColor=[Drawing.Color]::Gainsboro
-  $status=New-Object Windows.Forms.Label
-  $status.Text='Press Start monitoring. Samples are taken every 2.5 seconds.'
-  $status.Location='15,15';$status.Size='650,45'
-  $dialog.Controls.Add($status)
-  $output=New-Object Windows.Forms.TextBox
-  $output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical'
-  $output.Font=New-Object Drawing.Font('Consolas',9)
-  $output.Location='15,65';$output.Size='650,220'
-  $output.Anchor='Top,Bottom,Left,Right'
-  $dialog.Controls.Add($output)
-  $start=New-Object Windows.Forms.Button
-  $start.Text='Start monitoring';$start.Location='15,300';$start.Size='145,35'
-  $dialog.Controls.Add($start)
-  $stop=New-Object Windows.Forms.Button
-  $stop.Text='Stop and save';$stop.Location='175,300';$stop.Size='145,35';$stop.Enabled=$false
-  $dialog.Controls.Add($stop)
-  $close=New-Object Windows.Forms.Button
-  $close.Text='Close';$close.Location='530,300';$close.Size='135,35'
-  $dialog.Controls.Add($close)
-  $script:performanceState=$null
-  $script:performanceOutput=$output
-  $script:performanceStatus=$status
-  $script:performanceStartButton=$start
-  $script:performanceStopButton=$stop
-  $script:performanceProcessName=$name
-  $script:performanceTimer=New-Object Windows.Forms.Timer
-  $script:performanceTimer.Interval=2500
+){[Windows.Forms.MessageBox]::Show('Enter a game process name first.','Performance monitor')|Out-Null;return}
+  $dialog=New-Object Windows.Forms.Form;$script:performanceDialog=$dialog
+  $dialog.Text=('Game performance monitor — '+$name);$dialog.Size=New-Object Drawing.Size(700,390);$dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45);$dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $status=New-Object Windows.Forms.Label;$status.Text='Samples every 2.5 seconds. Start monitoring when the game is running.';$status.Location='15,15';$status.Size='650,40';$dialog.Controls.Add($status)
+  $output=New-Object Windows.Forms.TextBox;$output.Multiline=$true;$output.ReadOnly=$true;$output.ScrollBars='Vertical';$output.Font=New-Object Drawing.Font('Consolas',9);$output.Location='15,60';$output.Size='650,225';$output.Anchor='Top,Bottom,Left,Right';$dialog.Controls.Add($output)
+  $start=New-Object Windows.Forms.Button;$start.Text='Start monitoring';$start.Location='15,300';$start.Size='145,35';$dialog.Controls.Add($start)
+  $stop=New-Object Windows.Forms.Button;$stop.Text='Stop and save';$stop.Location='175,300';$stop.Size='145,35';$stop.Enabled=$false;$dialog.Controls.Add($stop)
+  $close=New-Object Windows.Forms.Button;$close.Text='Close';$close.Location='530,300';$close.Size='135,35';$dialog.Controls.Add($close)
+  $script:performanceName=$name;$script:performanceOutput=$output;$script:performanceStatus=$status;$script:performanceStart=$start;$script:performanceStop=$stop;$script:performanceState=$null
+  $script:performanceTimer=New-Object Windows.Forms.Timer;$script:performanceTimer.Interval=2500
   $script:performanceTimer.Add_Tick({
-    $state=$script:performanceState
-    if(-not $state){return}
-    $now=[DateTime]::UtcNow
-    $elapsed=($now-$state.LastSampleUtc).TotalSeconds
-    if($elapsed -le 0){return}
-    $cpuDelta=0.0;$memoryBytes=0L;$running=0
-    $current=@(Get-Process -Name $state.ProcessName -ErrorAction SilentlyContinue)
-    foreach($p in $current){
-      try{
-        $key=[string]$p.Id
-        $cpuNow=$p.TotalProcessorTime.TotalSeconds
-        if($state.PreviousCpu.ContainsKey($key)){
-          $delta=$cpuNow-[double]$state.PreviousCpu[$key]
-          if($delta -ge 0){$cpuDelta+=$delta}
-        }
-        $state.PreviousCpu[$key]=$cpuNow
-        $memoryBytes+=[long]$p.WorkingSet64
-        $running++
-      }catch{}
-    }
-    $logical=[Math]::Max(1,[int]$env:NUMBER_OF_PROCESSORS)
-    $cpuPercent=[Math]::Round(($cpuDelta/$elapsed/$logical)*100,1)
-    $memoryMB=[Math]::Round($memoryBytes/1MB,1)
-    $sample=[pscustomobject]@{
-      TimestampUtc=$now.ToString('o')
-      ProcessName=$state.ProcessName
-      ProcessCount=$running
-      CpuPercent=$cpuPercent
-      WorkingSetMB=$memoryMB
-    }
-    $state.Samples.Add($sample)
-    try{
-      $json=$sample|ConvertTo-Json -Compress
-      Add-Content -LiteralPath $state.OutputPath -Value $json -Encoding UTF8
-    }catch{Log "Game monitor could not save a sample: $($_.Exception.Message)"}
-    $state.LastSampleUtc=$now
-    $script:performanceOutput.AppendText(("{0}  CPU {1,5}%  RAM {2,8} MB  processes {3}" -f $now.ToLocalTime().ToString('HH:mm:ss'),$cpuPercent,$memoryMB,$running)+[Environment]::NewLine)
-    $script:performanceStatus.Text="Monitoring $($state.ProcessName) — $($state.Samples.Count) samples. CPU is normalized across $logical logical processors."
-    if($running -eq 0){
-      $script:performanceTimer.Stop()
-      $script:performanceStartButton.Enabled=$true
-      $script:performanceStopButton.Enabled=$false
-      $script:performanceStatus.Text="The game process exited. Recorded $($state.Samples.Count) samples."
-    }
+    $st=$script:performanceState;if(-not $st){return};$now=[DateTime]::UtcNow;$elapsed=($now-$st.LastUtc).TotalSeconds;if($elapsed -le 0){return}
+    $cpu=0.0;$ram=0L;$count=0
+    foreach($p in @(Get-Process -Name $st.Name -ErrorAction SilentlyContinue)){try{$k=[string]$p.Id;$v=$p.TotalProcessorTime.TotalSeconds;if($st.Prev.ContainsKey($k)){$d=$v-[double]$st.Prev[$k];if($d -ge 0){$cpu+=$d}};$st.Prev[$k]=$v;$ram+=[long]$p.WorkingSet64;$count++}catch{}}
+    $cores=[Math]::Max(1,[int]$env:NUMBER_OF_PROCESSORS);$pct=[Math]::Round(($cpu/$elapsed/$cores)*100,1);$mb=[Math]::Round($ram/1MB,1)
+    $sample=[pscustomobject]@{TimestampUtc=$now.ToString('o');ProcessName=$st.Name;ProcessCount=$count;CpuPercent=$pct;WorkingSetMB=$mb};$st.Samples.Add($sample)
+    try{$sample|ConvertTo-Json -Compress|Add-Content -LiteralPath $st.Path -Encoding UTF8}catch{Log ('Game monitor save failed: '+$_.Exception.Message)}
+    $st.LastUtc=$now;$script:performanceOutput.AppendText(('{0} CPU {1}% RAM {2} MB processes {3}' -f $now.ToLocalTime().ToString('HH:mm:ss'),$pct,$mb,$count)+[Environment]::NewLine)
+    $script:performanceStatus.Text=('Monitoring '+$st.Name+' — '+$st.Samples.Count+' samples; CPU normalized across '+$cores+' logical processors.')
+    if($count -eq 0){$script:performanceTimer.Stop();$script:performanceStart.Enabled=$true;$script:performanceStop.Enabled=$false;$script:performanceStatus.Text='Game process exited; samples were saved.'}
   })
   $start.Add_Click({
-    $state=[pscustomobject]@{
-      ProcessName=$script:performanceProcessName
-      OutputPath=(Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\game-performance.jsonl')
-      PreviousCpu=@{}
-      LastSampleUtc=[DateTime]::UtcNow
-      Samples=(New-Object 'System.Collections.Generic.List[object]')
-    }
-    $folder=Split-Path -Parent $state.OutputPath
-    if(-not (Test-Path -LiteralPath $folder)){New-Item -ItemType Directory -Path $folder -Force|Out-Null}
-    $script:performanceState=$state
-    $script:performanceTimer.Start()
-    $script:performanceStartButton.Enabled=$false
-    $script:performanceStopButton.Enabled=$true
-    $script:performanceStatus.Text="Monitoring started. Results append to $($state.OutputPath)"
-    $script:performanceOutput.AppendText("Started: $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss'))"+[Environment]::NewLine)
-    Log "Started game performance monitoring for $script:performanceProcessName."
+    $path=Join-Path $env:LOCALAPPDATA 'UHD620Overdrive\game-performance.jsonl';$dir=Split-Path -Parent $path;if(-not(Test-Path -LiteralPath $dir)){New-Item -ItemType Directory -Path $dir -Force|Out-Null}
+    $script:performanceState=[pscustomobject]@{Name=$script:performanceName;Path=$path;Prev=@{};LastUtc=[DateTime]::UtcNow;Samples=(New-Object 'System.Collections.Generic.List[object]')}
+    $script:performanceTimer.Start();$script:performanceStart.Enabled=$false;$script:performanceStop.Enabled=$true;$script:performanceStatus.Text=('Recording to '+$path);$script:performanceOutput.AppendText(('Started '+(Get-Date).ToString('s'))+[Environment]::NewLine);Log ('Started game monitor for '+$script:performanceName)
   })
   $stop.Add_Click({
-    $script:performanceTimer.Stop()
-    $state=$script:performanceState
-    if($state -and $state.Samples.Count -gt 0){
-      $cpu=@($state.Samples|ForEach-Object {[double]$_.CpuPercent})
-      $mem=@($state.Samples|ForEach-Object {[double]$_.WorkingSetMB})
-      $summary="Session summary: $($state.Samples.Count) samples; average CPU $([Math]::Round(($cpu|Measure-Object -Average).Average,1))%; peak CPU $([Math]::Round(($cpu|Measure-Object -Maximum).Maximum,1))%; average working set $([Math]::Round(($mem|Measure-Object -Average).Average,1)) MB; peak working set $([Math]::Round(($mem|Measure-Object -Maximum).Maximum,1)) MB."
-      $script:performanceOutput.AppendText($summary+[Environment]::NewLine)
-      Log "Stopped game performance monitor for $script:performanceProcessName. $summary"
-    }else{$script:performanceOutput.AppendText("Stopped. No samples were captured."+[Environment]::NewLine)}
-    $script:performanceStartButton.Enabled=$true
-    $script:performanceStopButton.Enabled=$false
-    $script:performanceStatus.Text='Monitoring stopped. Session data is saved locally when samples were captured.'
+    $script:performanceTimer.Stop();$st=$script:performanceState
+    if($st -and $st.Samples.Count -gt 0){$cp=@($st.Samples|ForEach-Object{$_.CpuPercent});$mm=@($st.Samples|ForEach-Object{$_.WorkingSetMB});$summary=('Session: {0} samples; CPU avg/peak {1}%/{2}%; RAM avg/peak {3}/{4} MB.' -f $st.Samples.Count,[Math]::Round(($cp|Measure-Object -Average).Average,1),[Math]::Round(($cp|Measure-Object -Maximum).Maximum,1),[Math]::Round(($mm|Measure-Object -Average).Average,1),[Math]::Round(($mm|Measure-Object -Maximum).Maximum,1));$script:performanceOutput.AppendText($summary+[Environment]::NewLine);Log $summary}else{$script:performanceOutput.AppendText('No samples captured.'+[Environment]::NewLine)}
+    $script:performanceStart.Enabled=$true;$script:performanceStop.Enabled=$false;$script:performanceStatus.Text='Monitoring stopped. Captured samples remain in the local JSONL log.'
   })
-  $close.Add_Click({
-    $script:performanceTimer.Stop()
-    $script:performanceTimer.Dispose()
-    $script:performanceState=$null
-    $script:performanceDialog.Close()
-  })
-  $dialog.Add_FormClosing({
-    if($script:performanceTimer){$script:performanceTimer.Stop();$script:performanceTimer.Dispose()}
-    $script:performanceState=$null
-  })
+  $close.Add_Click({$script:performanceTimer.Stop();$script:performanceTimer.Dispose();$script:performanceState=$null;$script:performanceDialog.Close()})
+  $dialog.Add_FormClosing({if($script:performanceTimer){$script:performanceTimer.Stop();$script:performanceTimer.Dispose()};$script:performanceState=$null})
   [void]$dialog.ShowDialog($f)
 }
 function ShowGameGraphicsGuide {
