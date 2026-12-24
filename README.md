@@ -21,6 +21,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 2. Gaming — identify a game process and apply temporary priority.
 3. Diagnose — collect CPU, RAM, GPU/driver, power-plan, storage, and available thermal data.
 4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
+5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -39,6 +40,6 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
-- GPU telemetry, temperature monitoring, benchmark comparisons, startup-app controls, and actual Windows-version-aware policy controls are not implemented yet.
+- GPU telemetry, temperature monitoring, benchmark comparisons, Windows service controls, scheduled-task controls, and actual Windows-version-aware policy controls are not implemented yet.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
