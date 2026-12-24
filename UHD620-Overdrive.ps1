@@ -73,7 +73,7 @@ function Diagnose {
 }
 function ExportReport {
   $p = Join-Path $Root ("diagnostics-{0}.json" -f (Get-Date -Format yyyyMMdd-HHmmss))
-  (Inventory | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $p -Encoding UTF8
+  (Inventory | ConvertTo-Json -Depth 7) | Set-Content -LiteralPath $p -Encoding UTF8
   Log "Exported diagnostic report: $p"
   [Windows.Forms.MessageBox]::Show("Saved to $p",'UHD 620 Overdrive') | Out-Null
 }
