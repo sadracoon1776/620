@@ -451,9 +451,10 @@ function RestorePowerPlan {
     $match=@($available|Where-Object { $_.Guid -eq $parsedGuid.ToString() })
     if($match.Count -eq 0){throw 'The previously active power plan is no longer installed. It was not recreated or modified.'}
     if([Windows.Forms.MessageBox]::Show("Restore '$($data.PreviousName)' as the active plan?",'Restore power plan',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -ne [Windows.Forms.DialogResult]::Yes){return}
-    & powercfg.exe /setactive $parsedGuid.ToString()
+    $guidText=$parsedGuid.ToString()
+    & powercfg.exe /setactive $guidText
     if($LASTEXITCODE -ne 0){throw "Windows rejected the restore operation (exit code $LASTEXITCODE)."}
-    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $parsedGuid.ToString() })
+    $verified=@(GetPowerPlanEntries|Where-Object { $_.Active -and $_.Guid -eq $guidText })
     if($verified.Count -ne 1){throw 'Windows did not confirm the original plan as active. The recovery file was kept.'}
     Remove-Item -LiteralPath $recovery -Force
     Log "Restored and verified previous power plan $($data.PreviousName) ($($parsedGuid.ToString()))."
