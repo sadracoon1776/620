@@ -19,7 +19,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 ## Modules
 1. Optimize — safe, reversible Windows and graphics configuration.
 2. Gaming — identify a game process and apply temporary priority.
-3. Diagnose — collect CPU, RAM, GPU/driver, power-plan, storage, and available thermal data.
+3. Diagnose — collect CPU load and clock information, RAM usage, GPU driver details, logical-volume free space, provider-reported physical-disk health, battery estimates, uptime, and active power plan.
 4. Privacy & AI — manage optional telemetry, advertising ID, optional consumer AI features, and background apps with OS-version detection.
 5. Startup — inspect sign-in launch entries and reversibly disable or restore supported per-user startup apps.
 6. Scheduled Tasks — inspect scheduled tasks and reversibly enable/disable supported third-party or custom tasks.
@@ -60,6 +60,6 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 ## Known limitations
 - This is an early MVP, not a complete hardware optimizer.
 - The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
-- GPU telemetry, temperature monitoring, benchmark comparisons, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Scheduled task management is deliberately limited to non-Microsoft tasks.
+- GPU live utilization/temperature, CPU temperature, benchmark comparisons, battery design-capacity wear analysis, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Physical-disk health and battery readings depend on what the Windows hardware provider exposes. Scheduled task management is deliberately limited to non-Microsoft tasks.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
