@@ -1840,9 +1840,10 @@ $gl=New-Object Windows.Forms.Label;$gl.Text='Game process name (without .exe):';
 $script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,45';$script:game.Size='260,25';$gaming.Controls.Add($script:game)
 $gpl=New-Object Windows.Forms.Label;$gpl.Text='Priority:';$gpl.Location='300,20';$gpl.Size='80,22';$gaming.Controls.Add($gpl)
 $script:gamePriority=New-Object Windows.Forms.ComboBox;$script:gamePriority.DropDownStyle='DropDownList';$script:gamePriority.Items.AddRange([object[]]@('Normal','AboveNormal'));$script:gamePriority.SelectedItem='AboveNormal';$script:gamePriority.Location='300,45';$script:gamePriority.Size='150,25';$gaming.Controls.Add($script:gamePriority)
-$gb=Btn $gaming 'Apply to running game' 20 90 220;$gb.Add_Click({GamePriority})
-$gs=Btn $gaming 'Save / update profile' 255 90 220;$gs.Add_Click({SaveGameProfile})
-$gr=Btn $gaming 'Restore changed priorities' 490 90 240;$gr.Add_Click({RestoreGamePriorities})
+$foxholeProfile=Btn $gaming 'Load Foxhole profile' 20 90 200;$foxholeProfile.Add_Click({LoadFoxholeOptimizationProfile})
+$gb=Btn $gaming 'Apply to running game' 235 90 200;$gb.Add_Click({GamePriority})
+$gs=Btn $gaming 'Save / update profile' 450 90 200;$gs.Add_Click({SaveGameProfile})
+$gr=Btn $gaming 'Restore changed priorities' 665 90 190;$gr.Add_Click({RestoreGamePriorities})
 $script:gameProcessStatus=New-Object Windows.Forms.Label;$script:gameProcessStatus.Text='No matching game process currently detected.';$script:gameProcessStatus.Location='20,135';$script:gameProcessStatus.Size='800,55';$gaming.Controls.Add($script:gameProcessStatus)
 $gResLabel=New-Object Windows.Forms.Label;$gResLabel.Text='Suggested resolution:';$gResLabel.Location='20,200';$gResLabel.Size='150,22';$gaming.Controls.Add($gResLabel)
 $script:gameResolution=New-Object Windows.Forms.ComboBox;$script:gameResolution.DropDownStyle='DropDownList';$script:gameResolution.Items.AddRange([object[]]@('1280x720','1366x768','1600x900','Native / game default'));$script:gameResolution.SelectedItem='1280x720';$script:gameResolution.Location='20,225';$script:gameResolution.Size='190,25';$gaming.Controls.Add($script:gameResolution)
@@ -1850,9 +1851,13 @@ $gPresetLabel=New-Object Windows.Forms.Label;$gPresetLabel.Text='Graphics preset
 $script:gameGraphicsPreset=New-Object Windows.Forms.ComboBox;$script:gameGraphicsPreset.DropDownStyle='DropDownList';$script:gameGraphicsPreset.Items.AddRange([object[]]@('Low','Balanced'));$script:gameGraphicsPreset.SelectedItem='Low';$script:gameGraphicsPreset.Location='235,225';$script:gameGraphicsPreset.Size='150,25';$gaming.Controls.Add($script:gameGraphicsPreset)
 $gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGameGraphicsGuide})
 $gDetect=Btn $gaming 'Detect running apps' 625 220 200;$gDetect.Add_Click({ShowDetectedGamesDialog})
+$gFrameCapture=Btn $gaming 'Frame pacing capture' 690 290 170;$gFrameCapture.Add_Click({ShowFramePacingAnalyzer})
+$gFrameHistory=Btn $gaming 'Frame pacing compare' 690 335 170;$gFrameHistory.Add_Click({ShowFramePacingComparison})
 $gMonitor=Btn $gaming 'Performance monitor' 690 380 170;$gMonitor.Add_Click({ShowGamePerformanceMonitor})
 $gHistory=Btn $gaming 'Performance history' 690 420 170;$gHistory.Add_Click({ShowGamePerformanceHistory})
 $gAdvisor=Btn $gaming 'Optimization advisor' 690 460 170;$gAdvisor.Add_Click({ShowGameOptimizationAdvisor})
+$gFrame=Btn $gaming 'Frame pacing analyzer' 20 510 190;$gFrame.Add_Click({ShowFramePacingAnalyzer})
+$gFrameHistory=Btn $gaming 'Compare frame captures' 225 510 190;$gFrameHistory.Add_Click({ShowFramePacingComparison})
 $gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,265';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
 $script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,145';$script:gameProfileList.Anchor='Top,Left,Right';$gaming.Controls.Add($script:gameProfileList)
 $script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
@@ -1903,5 +1908,3 @@ $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({Expor
 $f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};if($script:gamingSessionActive){RestoreGamingSession $true};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
-
-# Frame pacing comparison dashboard validation trigger.
