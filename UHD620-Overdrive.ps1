@@ -110,6 +110,54 @@ function RestoreSelectedBackup {
   }
 }
 
+
+function GetRegistrySettingStatus([string]$path,[string]$name) {
+  try {
+    if(-not (Test-Path -LiteralPath $path)){return 'Not configured'}
+    $key=Get-Item -LiteralPath $path
+    if($key.GetValueNames() -notcontains $name){return 'Not configured'}
+    return [string]$key.GetValue($name)
+  } catch { return 'Could not inspect' }
+}
+function ScanPrivacyFeatures {
+  $items=New-Object System.Collections.Generic.List[object]
+  $os=Get-CimInstance Win32_OperatingSystem
+  $build=[int]$os.BuildNumber
+  $items.Add([pscustomobject]@{Feature='Windows build';Status="$($os.Caption) | build $build";Detail='Read-only OS identification.'})
+  $items.Add([pscustomobject]@{Feature='Advertising ID';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled');Detail='Per-user preference. 0 usually means disabled; not configured means Windows default may apply.'})
+  $items.Add([pscustomobject]@{Feature='Tailored experiences';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled');Detail='Per-user preference. 0 usually means disabled; not configured means Windows default may apply.'})
+  $items.Add([pscustomobject]@{Feature='Consumer content suggestions';Status=(GetRegistrySettingStatus 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SubscribedContent-338389Enabled');Detail='One content-suggestion preference only; this is not a complete telemetry switch.'})
+  $copilot='Package not detected'
+  try {
+    $pkg=Get-AppxPackage -Name '*Copilot*' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if($pkg){$copilot="Package detected: $($pkg.Name)"} 
+  } catch {$copilot='Package query unavailable'}
+  $items.Add([pscustomobject]@{Feature='Copilot app';Status=$copilot;Detail='Presence check only. Does not establish whether Copilot is enabled, signed in, or running.'})
+  $widgets='Package not detected'
+  try {
+    $pkg=Get-AppxPackage -Name 'MicrosoftWindows.Client.WebExperience' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if($pkg){$widgets="Package detected: $($pkg.Name)"} 
+  } catch {$widgets='Package query unavailable'}
+  $items.Add([pscustomobject]@{Feature='Windows Web Experience / Widgets';Status=$widgets;Detail='Package presence check only; no package removal or task disabling.'})
+  $npu='No NPU device name detected'
+  try {
+    $device=Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object {$_.Name -match 'Neural Processing|NPU|AI Accelerator'} | Select-Object -First 1
+    if($device){$npu="Possible NPU: $($device.Name)"}
+  } catch {$npu='Device query unavailable'}
+  $items.Add([pscustomobject]@{Feature='NPU / Recall hardware prerequisite';Status=$npu;Detail='Name-based hardware hint only. This does not determine Recall eligibility or feature state.'})
+  $items.Add([pscustomobject]@{Feature='Recall';Status='Not changed or conclusively assessed';Detail='Eligibility depends on supported hardware, Windows edition/build, region, and rollout. This scan deliberately avoids guessing from a registry key.'})
+  $script:privacyReport=$items
+  if($script:featureList){
+    $script:featureList.Items.Clear()
+    foreach($item in $items){
+      $line="{0}  |  {1}" -f $item.Feature,$item.Status
+      $script:featureList.Items.Add($line) | Out-Null
+    }
+  }
+  Log "Read-only privacy and optional-feature scan completed (Windows build $build). No settings changed."
+  return $items
+}
+
 function Optimize {
   $items=@(
     @{Title='Disable per-user advertising ID';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo';Name='Enabled';Value=0},
@@ -146,11 +194,13 @@ $full=Btn $home 'FULL OPTIMIZATION' 215 65 220
 $export=Btn $home 'Export report' 450 65
 $script:diag=New-Object Windows.Forms.TextBox;$script:diag.Multiline=$true;$script:diag.ReadOnly=$true;$script:diag.ScrollBars='Vertical';$script:diag.Font=New-Object Drawing.Font('Consolas',9);$script:diag.Location='20,120';$script:diag.Size='820,320';$script:diag.Anchor='Top,Bottom,Left,Right';$home.Controls.Add($script:diag)
 $privacy=Tab 'Privacy & AI'
-$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,230';$script:backupList.Size='800,190';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
+$pt=New-Object Windows.Forms.Label;$pt.Text='Read-only scan first: identifies Windows build, selected privacy preferences, and optional app packages. Presence does not prove a feature is active.';$pt.Location='20,15';$pt.Size='800,45';$privacy.Controls.Add($pt)
+$sb=Btn $privacy 'Scan privacy & AI features' 20 65 230;$sb.Add_Click({[void](ScanPrivacyFeatures)})
+$pb=Btn $privacy 'Apply current privacy settings' 270 65 250;$pb.Add_Click({Optimize})
+$script:featureList=New-Object Windows.Forms.ListBox;$script:featureList.Location='20,115';$script:featureList.Size='800,115';$script:featureList.Anchor='Top,Left,Right';$privacy.Controls.Add($script:featureList)
+$script:backupList=New-Object Windows.Forms.ListBox;$script:backupList.Location='20,275';$script:backupList.Size='800,145';$script:backupList.Anchor='Top,Bottom,Left,Right';$privacy.Controls.Add($script:backupList)
 $rb=Btn $privacy 'Restore selected backup' 20 440 220;$rb.Add_Click({RestoreSelectedBackup})
 $rf=Btn $privacy 'Refresh backups' 255 440 180;$rf.Add_Click({RefreshBackupList})
-$pt=New-Object Windows.Forms.Label;$pt.Text='Current controls cover advertising ID, tailored experiences, and consumer suggestions. Additional telemetry and AI controls will be offered only after Windows-build detection. Essential security and update components remain protected.';$pt.Location='20,20';$pt.Size='800,90';$privacy.Controls.Add($pt)
-$pb=Btn $privacy 'Apply privacy settings' 20 125 220;$pb.Add_Click({Optimize})
 $gaming=Tab 'Gaming'
 $gl=New-Object Windows.Forms.Label;$gl.Text='Running game process name (without .exe):';$gl.Location='20,25';$gl.Size='500,25';$gaming.Controls.Add($gl)
 $script:game=New-Object Windows.Forms.TextBox;$script:game.Location='20,55';$script:game.Size='280,25';$gaming.Controls.Add($script:game)
@@ -161,5 +211,5 @@ $db=Btn $diagnostics 'Run diagnostics' 20 20;$db.Add_Click({Diagnose})
 $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-Log 'Started. No system settings changed on launch.';RefreshBackupList;Diagnose
+Log 'Started. No system settings changed on launch.';RefreshBackupList;Diagnose;[void](ScanPrivacyFeatures)
 [void]$f.ShowDialog()
