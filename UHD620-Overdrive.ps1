@@ -802,6 +802,38 @@ function ShowGamePerformanceHistory {
   $refresh.PerformClick()
   [void]$dialog.ShowDialog($f)
 }
+function GetLiveSystemSnapshot {
+  $stamp=(Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+  $cpuLoad=$null
+  try{
+    $processors=@(Get-CimInstance Win32_Processor -ErrorAction Stop)
+    if($processors.Count -gt 0){
+      $loads=@($processors|Where-Object {$null -ne $_.LoadPercentage}|ForEach-Object {[double]$_.LoadPercentage})
+      if($loads.Count -gt 0){$cpuLoad=[math]::Round(($loads|Measure-Object -Average).Average,1)}
+    }
+  }catch{Log "Live CPU sample unavailable: $($_.Exception.Message)"}
+  $memory=$null
+  try{
+    $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $total=[math]::Round($os.TotalVisibleMemorySize/1MB,2)
+    $available=[math]::Round($os.FreePhysicalMemory/1MB,2)
+    $memory=[pscustomobject]@{TotalGB=$total;AvailableGB=$available;UsedGB=[math]::Round($total-$available,2);UsedPercent=if($total -gt 0){[math]::Round(100*($total-$available)/$total,1)}else{$null}}
+  }catch{Log "Live memory sample unavailable: $($_.Exception.Message)"}
+  $battery=@()
+  try{$battery=@(Get-CimInstance Win32_Battery -ErrorAction Stop|ForEach-Object {[pscustomobject]@{Name=$_.Name;ChargePercent=$_.EstimatedChargeRemaining;Status=[string]$_.Status;EstimatedRuntimeMinutes=$_.EstimatedRunTime}})}catch{Log "Live battery sample unavailable: $($_.Exception.Message)"}
+  $volumes=@()
+  try{$volumes=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop|ForEach-Object {[pscustomobject]@{Drive=$_.DeviceID;FreeGB=if($_.FreeSpace){[math]::Round($_.FreeSpace/1GB,1)}else{0};SizeGB=if($_.Size){[math]::Round($_.Size/1GB,1)}else{$null}}})}catch{Log "Live disk sample unavailable: $($_.Exception.Message)"}
+  $power='Unavailable'
+  try{$power=(powercfg /getactivescheme 2>$null)-join ' '}catch{}
+  [pscustomobject]@{SampledAt=$stamp;CpuLoadPercent=$cpuLoad;Memory=$memory;Battery=$battery;FixedVolumes=$volumes;ActivePowerPlan=$power;GpuUtilization='Not queried: no reliable GPU utilization provider is configured.';Temperature='Not available from this Windows inventory.'}
+}
+function UpdateLiveSystemMonitor {
+  if(-not $script:liveMonitorOutput){return}
+  try{
+    $snapshot=GetLiveSystemSnapshot
+    $script:liveMonitorOutput.Text=$snapshot|ConvertTo-Json -Depth 5
+  }catch{$script:liveMonitorOutput.Text="Live monitor sample failed: $($_.Exception.Message)"}
+}
 function ShowGameOptimizationAdvisor {
   $dialog=New-Object Windows.Forms.Form
   $dialog.Text='Game optimization advisor'
@@ -1159,8 +1191,24 @@ $eb=Btn $diagnostics 'Export JSON' 215 20 180;$eb.Add_Click({ExportReport})
 $bench=Btn $diagnostics 'Run quick benchmark' 410 20 190;$bench.Add_Click({RunBenchmark})
 $baseline=Btn $diagnostics 'Save baseline' 615 20 180;$baseline.Add_Click({SaveBenchmarkBaseline})
 $script:benchmarkOutput=New-Object Windows.Forms.TextBox;$script:benchmarkOutput.Multiline=$true;$script:benchmarkOutput.ReadOnly=$true;$script:benchmarkOutput.ScrollBars='Vertical';$script:benchmarkOutput.Font=New-Object Drawing.Font('Consolas',9);$script:benchmarkOutput.Location='20,75';$script:benchmarkOutput.Size='820,470';$script:benchmarkOutput.Anchor='Top,Bottom,Left,Right';$diagnostics.Controls.Add($script:benchmarkOutput)
+$liveTab=Tab 'Live Monitor'
+$liveRefresh=Btn $liveTab 'Refresh now' 20 20 180
+$liveRefresh.Add_Click({UpdateLiveSystemMonitor})
+$liveHint=New-Object Windows.Forms.Label
+$liveHint.Text='Read-only live system snapshot. CPU and memory refresh every 2.5 seconds; other values depend on Windows hardware providers. GPU utilization and temperatures are deliberately not fabricated.'
+$liveHint.Location='20,65';$liveHint.Size='830,42';$liveTab.Controls.Add($liveHint)
+$script:liveMonitorOutput=New-Object Windows.Forms.TextBox
+$script:liveMonitorOutput.Multiline=$true;$script:liveMonitorOutput.ReadOnly=$true
+$script:liveMonitorOutput.ScrollBars='Vertical';$script:liveMonitorOutput.Font=New-Object Drawing.Font('Consolas',10)
+$script:liveMonitorOutput.Location='20,115';$script:liveMonitorOutput.Size='820,445'
+$script:liveMonitorOutput.Anchor='Top,Bottom,Left,Right';$liveTab.Controls.Add($script:liveMonitorOutput)
+UpdateLiveSystemMonitor
+$script:liveMonitorTimer=New-Object Windows.Forms.Timer
+$script:liveMonitorTimer.Interval=2500
+$script:liveMonitorTimer.Add_Tick({UpdateLiveSystemMonitor})
+$script:liveMonitorTimer.Start()
 $script:logBox=New-Object Windows.Forms.TextBox;$script:logBox.Multiline=$true;$script:logBox.ReadOnly=$true;$script:logBox.ScrollBars='Vertical';$script:logBox.Location='20,585';$script:logBox.Size='880,65';$script:logBox.Anchor='Bottom,Left,Right';$f.Controls.Add($script:logBox)
 $scan.Add_Click({Diagnose});$full.Add_Click({Optimize});$export.Add_Click({ExportReport})
-$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};RestoreGamePriorities})
+$f.Add_FormClosing({if($script:gameMonitor){$script:gameMonitor.Stop()};if($script:liveMonitorTimer){$script:liveMonitorTimer.Stop()};RestoreGamePriorities})
 Log 'Started. No system settings changed on launch.';RefreshBackupList;RefreshStartupList;RefreshTaskList;try{RefreshPowerPlans}catch{Log "Power plan inventory unavailable: $($_.Exception.Message)"};Diagnose;[void](ScanPrivacyFeatures);$script:loadingPrivacyToggles=$true;SyncPrivacyToggles;$script:loadingPrivacyToggles=$false
 [void]$f.ShowDialog()
