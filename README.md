@@ -31,6 +31,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 12. Driver & Device — inspect Plug-and-Play device status and Windows-reported driver provider/version/date/INF/signature; open Device Manager and Windows Update without installing drivers.
 13. Gaming Session — start a reversible session using the current or another installed Windows power plan; restore the saved original plan when finished or recover it after an unexpected app exit.
 14. Foxhole profile — load a conservative Intel UHD 620 starting profile for Foxhole, display game-specific tuning guidance and a repeatable quiet-area/frontline/busy-battle test plan.
+15. Frame pacing — optionally capture PresentMon frame-time data, review saved captures, compare two sessions and open the original CSV.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -122,3 +123,9 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Reports average frame time, average FPS derived from mean frame time, 95th/99th/99.9th percentile frame times, and approximate 1%/0.1% low FPS. Results are saved locally under `%LOCALAPPDATA%\UHD620Overdrive\FramePacing` and summarized in `frame-pacing-history.jsonl`.
 - Requires a compatible PresentMon console build and the game to be rendering during capture. Some systems/builds may require the user to launch the app with appropriate permissions; the tool does not silently elevate. No driver changes or game injection are performed.
 - Frame-time metrics depend on the PresentMon version and available presentation events. Compare the same game scene, settings and capture duration. The analyzer does not guarantee that a particular frame rate is achievable.
+
+
+### Frame pacing history and comparisons
+- The Gaming tab provides a comparison dashboard for saved PresentMon captures. It reads valid JSONL summaries, skips malformed records, and lists game process, capture time, frame count, average FPS derived from mean frame time, P99 frame time and approximate 1% low.
+- Select exactly two captures to view the A-minus-B differences for average FPS, P99 frame time and approximate 1% low. The dashboard can open a selected original CSV when it still exists.
+- Comparisons are descriptive only. For useful results, keep the game scene, capture duration, in-game settings, Windows power plan, background load and PresentMon version consistent. Differences do not prove a setting caused a performance change. CSV files and history remain local under `%LOCALAPPDATA%\\UHD620Overdrive`.
