@@ -61,6 +61,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Applying process priority is manual and affects only matching processes that are already running. Only Normal and AboveNormal priority are offered; Realtime and High are intentionally excluded.
 - The app records each process's original priority and can restore it on request or when the app closes. If the game exits first, Windows destroys that process and its temporary priority setting; the monitor detects the exit and clears the recovery record.
 - The optional Performance Monitor samples matching game processes every 2.5 seconds, records process CPU time as a percentage of total logical CPU capacity and aggregate working-set memory, and appends JSON Lines to `%LOCALAPPDATA%\\UHD620Overdrive\\game-performance.jsonl`. Stop displays session averages and peaks. It is observational only; it does not inject into the game, capture frames/FPS, or measure GPU utilization or temperatures.
+- The Performance History viewer reads the local JSONL log, groups samples into approximate sessions using process names and gaps in timestamps, and shows sample count plus average/peak CPU and working-set RAM. Select exactly two sessions to compare their averages. Session boundaries are inferred (not separately recorded), and comparisons do not establish FPS, GPU load, temperatures, or that a settings change caused a difference.
 - Profiles do not launch games, change game files, kill processes, or modify services.
 
 ### Synthetic benchmark
