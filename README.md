@@ -104,7 +104,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Process classification is heuristic and cannot guarantee that an unfamiliar process is safe to close. The process viewer does not measure per-process CPU percentage, GPU usage, temperature, or startup impact.
 - Startup analysis is a metadata and heuristic review, not a boot-time benchmark. Windows does not provide a reliable per-entry startup delay measurement through this inventory.
 - This is an early MVP, not a complete hardware optimizer.
-- The main optimization button still changes only three optional per-user Windows settings; additional checkboxes are separate, opt-in controls.
+- The main optimization button applies six optional per-user Windows preferences after confirmation; the Privacy & AI tab also exposes each preference as an individual reversible toggle.
 - GPU live utilization/temperature and CPU temperature are not queried; the Live Monitor labels these unavailable rather than inventing readings. Battery design-capacity wear analysis, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Physical-disk health and battery readings depend on what the Windows hardware provider exposes. Scheduled task management is deliberately limited to non-Microsoft tasks.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
