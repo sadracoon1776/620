@@ -594,6 +594,45 @@ function SelectGameProfile {
   if($script:gameGraphicsPreset.Items.Contains($preset)){$script:gameGraphicsPreset.SelectedItem=$preset}else{$script:gameGraphicsPreset.SelectedItem='Low'}
   return $true
 }
+function GetVisibleGameCandidates {
+  $excluded=@('explorer','searchhost','startmenuexperiencehost','shellexperiencehost','textinputhost','applicationframehost','systemsettings','taskmgr','uhd620-overdrive')
+  $ownPid=$PID
+  return @(Get-Process -ErrorAction SilentlyContinue|Where-Object {
+    $_.Id -ne $ownPid -and $_.MainWindowHandle -ne 0 -and
+    -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle) -and
+    $_.ProcessName -notin $excluded
+  }|Sort-Object ProcessName,Id)
+}
+function RefreshDetectedGames {
+  if(-not $script:detectedGameList){return}
+  $script:detectedGameList.Items.Clear()
+  $script:detectedGameCandidates=@(GetVisibleGameCandidates)
+  foreach($candidate in $script:detectedGameCandidates){
+    [void]$script:detectedGameList.Items.Add("$($candidate.ProcessName) (PID $($candidate.Id)) — $($candidate.MainWindowTitle)")
+  }
+  $script:detectedGameStatus.Text="Found $($script:detectedGameCandidates.Count) visible application window(s). Detection is heuristic; choose the game yourself."
+}
+function UseDetectedGame {
+  $index=$script:detectedGameList.SelectedIndex
+  if($index -lt 0 -or $index -ge $script:detectedGameCandidates.Count){
+    [Windows.Forms.MessageBox]::Show('Select a detected application first.','Game detection')|Out-Null
+    return
+  }
+  $candidate=$script:detectedGameCandidates[$index]
+  $script:game.Text=$candidate.ProcessName
+  $profileIndex=-1
+  for($i=0;$i -lt $script:gameProfiles.Count;$i++){
+    if($script:gameProfiles[$i].ProcessName -ieq $candidate.ProcessName){$profileIndex=$i;break}
+  }
+  if($profileIndex -ge 0){
+    $script:gameProfileList.SelectedIndex=$profileIndex
+    [void](SelectGameProfile)
+    Log "Detected $($candidate.ProcessName); loaded its saved game profile."
+  }else{
+    Log "Detected $($candidate.ProcessName). No saved profile exists yet; choose settings and save a profile."
+  }
+  RefreshGameProcessStatus
+}
 function ShowGameGraphicsGuide {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
   if($name -notmatch '^[A-Za-z0-9_.-]+
@@ -823,16 +862,23 @@ $gPresetLabel=New-Object Windows.Forms.Label;$gPresetLabel.Text='Graphics preset
 $script:gameGraphicsPreset=New-Object Windows.Forms.ComboBox;$script:gameGraphicsPreset.DropDownStyle='DropDownList';$script:gameGraphicsPreset.Items.AddRange([object[]]@('Low','Balanced'));$script:gameGraphicsPreset.SelectedItem='Low';$script:gameGraphicsPreset.Location='235,225';$script:gameGraphicsPreset.Size='150,25';$gaming.Controls.Add($script:gameGraphicsPreset)
 $gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGameGraphicsGuide})
 $gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,265';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
-$script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,155';$script:gameProfileList.Anchor='Top,Bottom,Left,Right';$gaming.Controls.Add($script:gameProfileList)
+$script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,145';$script:gameProfileList.Anchor='Top,Left,Right';$gaming.Controls.Add($script:gameProfileList)
 $script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
 $gload=Btn $gaming 'Load selected' 465 290 180;$gload.Add_Click({[void](SelectGameProfile)})
 $gdel=Btn $gaming 'Delete selected' 465 335 180;$gdel.Add_Click({DeleteGameProfile})
 $grefresh=Btn $gaming 'Refresh profiles / process' 465 380 210;$grefresh.Add_Click({RefreshGameProfiles;RefreshGameProcessStatus})
-$script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,485';$script:gameProfileStatus.Size='800,35';$gaming.Controls.Add($script:gameProfileStatus)
-$gn=New-Object Windows.Forms.Label;$gn.Text='Priority changes apply only to running processes. Resolution and Low/Balanced graphics choices are saved recommendations; apply them inside each game. No game files are edited.';$gn.Location='20,475';$gn.Size='820,55';$gaming.Controls.Add($gn)
+$script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,438';$script:gameProfileStatus.Size='800,22';$gaming.Controls.Add($script:gameProfileStatus)
+$detLabel=New-Object Windows.Forms.Label;$detLabel.Text='Detected visible apps (choose a game):';$detLabel.Location='20,462';$detLabel.Size='350,20';$gaming.Controls.Add($detLabel)
+$script:detectedGameList=New-Object Windows.Forms.ListBox;$script:detectedGameList.Location='20,485';$script:detectedGameList.Size='420,70';$script:detectedGameList.Anchor='Bottom,Left,Right';$gaming.Controls.Add($script:detectedGameList)
+$detUse=Btn $gaming 'Use selected app' 465 485 180;$detUse.Add_Click({UseDetectedGame})
+$detRefresh=Btn $gaming 'Detect / refresh' 465 525 180;$detRefresh.Add_Click({RefreshDetectedGames})
+$script:detectedGameStatus=New-Object Windows.Forms.Label;$script:detectedGameStatus.Text='Detection has not been run.';$script:detectedGameStatus.Location='20,558';$script:detectedGameStatus.Size='820,18';$gaming.Controls.Add($script:detectedGameStatus)
+$gn=New-Object Windows.Forms.Label;$gn.Text='Detection lists visible app windows, not verified games. Select the correct process manually. Graphics settings remain recommendations; no game files are edited.';$gn.Location='20,578';$gn.Size='820,38';$gaming.Controls.Add($gn)
 $script:gamePriorityRecovery=@{}
 $script:gameProfiles=@()
+$script:detectedGameCandidates=@()
 RefreshGameProfiles
+RefreshDetectedGames
 $script:gameMonitor=New-Object Windows.Forms.Timer;$script:gameMonitor.Interval=2500
 $script:gameMonitor.Add_Tick({RefreshGameProcessStatus})
 $script:gameMonitor.Start()
