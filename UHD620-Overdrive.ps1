@@ -632,6 +632,7 @@ function UseDetectedGame {
     Log "Detected $($candidate.ProcessName). No saved profile exists yet; choose settings and save a profile."
   }
   RefreshGameProcessStatus
+  return $true
 }
 function ShowDetectedGamesDialog {
   $dialog=New-Object Windows.Forms.Form
@@ -661,7 +662,7 @@ function ShowDetectedGamesDialog {
   $close.Text='Close';$close.Location='575,355';$close.Size='150,35'
   $dialog.Controls.Add($close)
   $refresh.Add_Click({RefreshDetectedGames})
-  $use.Add_Click({UseDetectedGame;$script:detectedDialog.Close()})
+  $use.Add_Click({if(UseDetectedGame){$script:detectedDialog.Close()}})
   $dialog.Add_Shown({RefreshDetectedGames})
   $close.Add_Click({$script:detectedDialog.Close()})
   [void]$dialog.ShowDialog($f)
