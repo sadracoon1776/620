@@ -76,3 +76,10 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - GPU live utilization/temperature, CPU temperature, benchmark comparisons, battery design-capacity wear analysis, Windows service controls and actual Windows-version-aware policy controls are not implemented yet. Physical-disk health and battery readings depend on what the Windows hardware provider exposes. Scheduled task management is deliberately limited to non-Microsoft tasks.
 - Recall is not conclusively assessed; eligibility and availability depend on supported hardware, Windows edition/build, region, and rollout.
 - The script has not been executed on the target Windows 11 computer; validate it on the target machine before relying on it.
+
+### GPU compatibility diagnostics
+- The GPU Compatibility tab performs read-only inventory of the Intel/UHD adapter, driver version/date/provider/INF, Windows-reported driver signature, Device Manager status code, current display mode and refresh rate, and the DirectX runtime version when available.
+- The tab gives conservative in-game settings guidance for Intel UHD Graphics 620, including starting at 720p/Low and adjusting expensive effects first.
+- Integrated graphics share system memory. The Windows-reported AdapterRAM field is not a dedicated VRAM measurement or a safe memory-allocation limit.
+- The DirectX runtime version is not a Direct3D feature-level test. Feature-level support is explicitly reported as not queried; no compatibility guarantee is inferred.
+- This is diagnostic guidance only. It does not install drivers, alter registry settings, change clocks/voltage, force driver overrides, or modify VRAM allocation.
