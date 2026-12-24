@@ -610,7 +610,7 @@ function RefreshDetectedGames {
   foreach($candidate in $script:detectedGameCandidates){
     [void]$script:detectedGameList.Items.Add("$($candidate.ProcessName) (PID $($candidate.Id)) — $($candidate.MainWindowTitle)")
   }
-  $script:detectedGameStatus.Text="Found $($script:detectedGameCandidates.Count) visible application window(s). Detection is heuristic; choose the game yourself."
+  if($script:detectedGameStatus){$script:detectedGameStatus.Text="Found $($script:detectedGameCandidates.Count) visible application window(s). Detection is heuristic; select the correct game."}
 }
 function UseDetectedGame {
   $index=$script:detectedGameList.SelectedIndex
@@ -632,6 +632,38 @@ function UseDetectedGame {
     Log "Detected $($candidate.ProcessName). No saved profile exists yet; choose settings and save a profile."
   }
   RefreshGameProcessStatus
+}
+function ShowDetectedGamesDialog {
+  $dialog=New-Object Windows.Forms.Form
+  $dialog.Text='Detect running games / applications'
+  $dialog.Size=New-Object Drawing.Size(760,440)
+  $dialog.StartPosition='CenterParent'
+  $dialog.BackColor=[Drawing.Color]::FromArgb(29,35,45)
+  $dialog.ForeColor=[Drawing.Color]::Gainsboro
+  $script:detectedGameList=New-Object Windows.Forms.ListBox
+  $script:detectedGameList.Location='15,15'
+  $script:detectedGameList.Size='710,290'
+  $script:detectedGameList.Anchor='Top,Bottom,Left,Right'
+  $dialog.Controls.Add($script:detectedGameList)
+  $script:detectedGameStatus=New-Object Windows.Forms.Label
+  $script:detectedGameStatus.Text='Detection has not been run.'
+  $script:detectedGameStatus.Location='15,315'
+  $script:detectedGameStatus.Size='710,35'
+  $dialog.Controls.Add($script:detectedGameStatus)
+  $refresh=New-Object Windows.Forms.Button
+  $refresh.Text='Refresh list';$refresh.Location='15,355';$refresh.Size='150,35'
+  $dialog.Controls.Add($refresh)
+  $use=New-Object Windows.Forms.Button
+  $use.Text='Use selected app';$use.Location='180,355';$use.Size='170,35'
+  $dialog.Controls.Add($use)
+  $close=New-Object Windows.Forms.Button
+  $close.Text='Close';$close.Location='575,355';$close.Size='150,35'
+  $dialog.Controls.Add($close)
+  $refresh.Add_Click({RefreshDetectedGames})
+  $use.Add_Click({UseDetectedGame;$dialog.Close()})
+  $dialog.Add_Shown({RefreshDetectedGames})
+  $close.Add_Click({$dialog.Close()})
+  [void]$dialog.ShowDialog($f)
 }
 function ShowGameGraphicsGuide {
   $name=[IO.Path]::GetFileNameWithoutExtension($script:game.Text.Trim())
@@ -886,6 +918,7 @@ $script:gameResolution=New-Object Windows.Forms.ComboBox;$script:gameResolution.
 $gPresetLabel=New-Object Windows.Forms.Label;$gPresetLabel.Text='Graphics preset:';$gPresetLabel.Location='235,200';$gPresetLabel.Size='130,22';$gaming.Controls.Add($gPresetLabel)
 $script:gameGraphicsPreset=New-Object Windows.Forms.ComboBox;$script:gameGraphicsPreset.DropDownStyle='DropDownList';$script:gameGraphicsPreset.Items.AddRange([object[]]@('Low','Balanced'));$script:gameGraphicsPreset.SelectedItem='Low';$script:gameGraphicsPreset.Location='235,225';$script:gameGraphicsPreset.Size='150,25';$gaming.Controls.Add($script:gameGraphicsPreset)
 $gGuide=Btn $gaming 'Show graphics guide' 410 220 200;$gGuide.Add_Click({ShowGameGraphicsGuide})
+$gDetect=Btn $gaming 'Detect running apps' 625 220 200;$gDetect.Add_Click({ShowDetectedGamesDialog})
 $gpl2=New-Object Windows.Forms.Label;$gpl2.Text='Saved game profiles:';$gpl2.Location='20,265';$gpl2.Size='300,22';$gaming.Controls.Add($gpl2)
 $script:gameProfileList=New-Object Windows.Forms.ListBox;$script:gameProfileList.Location='20,290';$script:gameProfileList.Size='420,145';$script:gameProfileList.Anchor='Top,Left,Right';$gaming.Controls.Add($script:gameProfileList)
 $script:gameProfileList.Add_SelectedIndexChanged({[void](SelectGameProfile)})
@@ -893,17 +926,11 @@ $gload=Btn $gaming 'Load selected' 465 290 180;$gload.Add_Click({[void](SelectGa
 $gdel=Btn $gaming 'Delete selected' 465 335 180;$gdel.Add_Click({DeleteGameProfile})
 $grefresh=Btn $gaming 'Refresh profiles / process' 465 380 210;$grefresh.Add_Click({RefreshGameProfiles;RefreshGameProcessStatus})
 $script:gameProfileStatus=New-Object Windows.Forms.Label;$script:gameProfileStatus.Text='Profiles apply only when you press Apply.';$script:gameProfileStatus.Location='20,438';$script:gameProfileStatus.Size='800,22';$gaming.Controls.Add($script:gameProfileStatus)
-$detLabel=New-Object Windows.Forms.Label;$detLabel.Text='Detected visible apps (choose a game):';$detLabel.Location='20,462';$detLabel.Size='350,20';$gaming.Controls.Add($detLabel)
-$script:detectedGameList=New-Object Windows.Forms.ListBox;$script:detectedGameList.Location='20,485';$script:detectedGameList.Size='420,70';$script:detectedGameList.Anchor='Bottom,Left,Right';$gaming.Controls.Add($script:detectedGameList)
-$detUse=Btn $gaming 'Use selected app' 465 485 180;$detUse.Add_Click({UseDetectedGame})
-$detRefresh=Btn $gaming 'Detect / refresh' 465 525 180;$detRefresh.Add_Click({RefreshDetectedGames})
-$script:detectedGameStatus=New-Object Windows.Forms.Label;$script:detectedGameStatus.Text='Detection has not been run.';$script:detectedGameStatus.Location='20,558';$script:detectedGameStatus.Size='820,18';$gaming.Controls.Add($script:detectedGameStatus)
-$gn=New-Object Windows.Forms.Label;$gn.Text='Detection lists visible app windows, not verified games. Select the correct process manually. Graphics settings remain recommendations; no game files are edited.';$gn.Location='20,578';$gn.Size='820,38';$gaming.Controls.Add($gn)
+$gn=New-Object Windows.Forms.Label;$gn.Text='Detection lists visible app windows, not verified games. Select the correct process manually. Graphics settings remain recommendations; no game files are edited.';$gn.Location='20,475';$gn.Size='820,45';$gaming.Controls.Add($gn)
 $script:gamePriorityRecovery=@{}
 $script:gameProfiles=@()
 $script:detectedGameCandidates=@()
 RefreshGameProfiles
-RefreshDetectedGames
 $script:gameMonitor=New-Object Windows.Forms.Timer;$script:gameMonitor.Interval=2500
 $script:gameMonitor.Add_Tick({RefreshGameProcessStatus})
 $script:gameMonitor.Start()
