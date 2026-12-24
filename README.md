@@ -56,7 +56,8 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - Per-game profiles are stored in `%LOCALAPPDATA%\\UHD620Overdrive\\game-profiles.json` and can be saved, loaded, updated, or deleted from the Gaming tab.
 - Each profile stores a process priority plus a suggested resolution (720p, 1366×768, 1600×900, or native/game default) and a Low or Balanced graphics preset.
 - The Graphics Guide gives practical in-game recommendations for shadows, ambient occlusion, reflections, anti-aliasing, textures, and frame-rate caps. These are saved recommendations, not automatic changes to game settings.
-- The user enters the game's process name (without `.exe`); the app checks for matching running processes and refreshes their status every 2.5 seconds.
+- The app can enumerate visible application windows and show their process names, PIDs, and window titles. The user must select the correct game; window visibility is only a heuristic and does not prove that an application is a game.
+- Selecting a detected application fills its process name and automatically loads a matching saved profile when one exists. This avoids manually typing common process names.
 - Applying process priority is manual and affects only matching processes that are already running. Only Normal and AboveNormal priority are offered; Realtime and High are intentionally excluded.
 - The app records each process's original priority and can restore it on request or when the app closes. If the game exits first, Windows destroys that process and its temporary priority setting; the monitor detects the exit and clears the recovery record.
 - Profiles do not launch games, change game files, kill processes, or modify services.
