@@ -419,7 +419,7 @@ function SaveBenchmarkBaseline {
 }
 
 function Test-IsAdministrator {
-  try{$identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=New-Object Security.Principal.WindowsPrincipal($identity);return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)}catch{return $false}
+  try{$identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList $identity;return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)}catch{return $false}
 }
 
 function SetDwordReversible([string]$path,[string]$name,[int]$value) {
@@ -910,6 +910,25 @@ function GetAIControlReport {
       }else{$rows.Add([pscustomobject]@{Feature='Package search ' + $appName;Status='No current-user package detected';Scope='Inventory';Detail='This does not rule out machine-wide installation, web experiences, or other AI applications.';Path='';Name=''})}
     }catch{$rows.Add([pscustomobject]@{Feature='Package search ' + $appName;Status='Query unavailable';Scope='Inventory';Detail=$_.Exception.Message;Path='';Name=''})}
   }
+  $aiNamePattern='(?i)(ChatGPT|Claude|Gemini|Perplexity|Ollama|LM Studio|AnythingLLM|ComfyUI|Stable Diffusion|Jan AI|Pinokio|Open WebUI|Copilot|Recall)'
+  $uninstallLocations=@(
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  )
+  foreach($location in $uninstallLocations){
+    try{
+      Get-ItemProperty -Path $location -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -and $_.DisplayName -match $aiNamePattern} | ForEach-Object {
+        $rows.Add([pscustomobject]@{Feature='Possible third-party AI app';Status=[string]$_.DisplayName;Scope='Inventory';Detail='Name-based uninstall inventory only. Review the publisher and use Windows Installed Apps or the app itself to disable/remove it.';Path=[string]$_.InstallLocation;Name=[string]$_.Publisher})
+      }
+    }catch{}
+  }
+  try{
+    $aiProcesses=@(Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.ProcessName -match '(?i)(ollama|lmstudio|llama|comfyui|stable.?diffusion|chatgpt|claude|gemini|perplexity)'})
+    foreach($process in $aiProcesses){
+      $rows.Add([pscustomobject]@{Feature='Possible running AI-related process';Status=('{0} (PID {1})' -f $process.ProcessName,$process.Id);Scope='Live process';Detail='Name-based heuristic only. No process is stopped or modified; inspect the publisher/path in the Processes tab.';Path='';Name=''})
+    }
+  }catch{}
   $script:aiControlReport=$rows
   if($script:aiReportList){
     $script:aiReportList.Items.Clear()
