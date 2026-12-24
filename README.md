@@ -28,6 +28,7 @@ A Windows 11 performance, gaming, diagnostics, and privacy-control utility initi
 9. Processes — inspect running-process RAM, cumulative CPU time, thread count, publisher, executable path and conservative safety classification.
 10. Storage — inspect fixed-volume capacity/free space, Windows-reported disk details, provider-reported physical-disk health, and safe cleanup guidance.
 11. Maintenance — launch built-in Windows Storage, Windows Update and Disk Cleanup tools, plus confirmed read-only SFC/DISM integrity checks.
+12. Driver & Device — inspect Plug-and-Play device status and Windows-reported driver provider/version/date/INF/signature; open Device Manager and Windows Update without installing drivers.
 
 ## First milestone
 Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe optimization preview, reversible privacy controls, gaming process priority, and a local change log.
@@ -46,6 +47,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - The Processes tab is read-only. It sorts processes by current working-set RAM, displays cumulative CPU seconds (not live CPU percentage), and shows path/publisher metadata when access is permitted. Windows components and session-0 processes are marked protected; user applications are advised to be closed through their own UI. The tool never terminates processes.
 - The Storage tab reports fixed-volume capacity and free space, flags low-space volumes, and displays Windows storage-provider media/health details when available. Cleanup advice points to built-in Windows controls and manual review; the app never deletes files.
 - The Maintenance tab opens Windows Storage and Windows Update settings, and launches Disk Cleanup only for manual review. Confirmed SFC `/verifyonly`, DISM `/CheckHealth`, and DISM `/ScanHealth` checks run in a separate elevated Command Prompt; the app does not run repair commands or delete files.
+- The Driver & Device tab reads Windows Plug-and-Play and signed-driver inventories, highlights reported device problem codes, and provides links to Device Manager and Windows Update. It does not decide that a driver is outdated based on date alone and never downloads, installs, removes or modifies drivers.
 - Disabled per-user startup entries are saved as JSON recovery records under `%LOCALAPPDATA%\UHD620Overdrive\DisabledStartup` and can be re-enabled from the app.
 - The Scheduled Tasks tab lists scheduled tasks and protects tasks under Microsoft paths or with Microsoft authors. It only disables non-Microsoft third-party/custom tasks after confirmation, saving the prior enabled state first.
 - Task recovery records are stored under `%LOCALAPPDATA%\UHD620Overdrive\TaskRecovery`; restoring re-enables the existing task and never recreates or edits its definition.
@@ -91,6 +93,7 @@ Native PowerShell/Windows Forms MVP: hardware inventory, diagnostic export, safe
 - This is source-level validation only. It does not launch the Windows Forms app, benchmark the UHD 620, or replace testing on the target laptop.
 
 ## Known limitations
+- Driver inventory depends on Windows Plug-and-Play and signed-driver providers. Missing dates/providers do not prove a driver is outdated; problem codes need device-specific investigation. Driver updates are manual and should come from the PC/component manufacturer's exact support page or reviewed Windows Update optional updates.
 - Maintenance commands run in separate elevated console windows after confirmation. Their output must be reviewed by the user; the app does not interpret results or perform SFC/DISM repairs.
 - Storage health and media-type data depend on the Windows storage provider and may be missing or generic. The analyzer does not run SMART self-tests, benchmark drive speed, estimate SSD remaining life, or perform cleanup.
 - Process classification is heuristic and cannot guarantee that an unfamiliar process is safe to close. The process viewer does not measure per-process CPU percentage, GPU usage, temperature, or startup impact.
