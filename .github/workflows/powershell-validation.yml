@@ -47,7 +47,9 @@ jobs:
             'function RestoreSelectedBackup',
             'function EnableSelectedStartup',
             'function RestoreSelectedTask',
-            'function RestorePowerPlan'
+            'function RestorePowerPlan',
+            'function RunBenchmark',
+            'function SaveBenchmarkBaseline'
           )
           foreach ($item in $required) {
             if (-not $source.Contains($item)) {
